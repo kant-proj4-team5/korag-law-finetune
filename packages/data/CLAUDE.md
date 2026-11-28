@@ -8,10 +8,10 @@ KoRAG 법률 원본을 내려받아 PDF 본문을 추출하고, 정제 · 문서
 
 | 산출물 | 쓰는 곳 | 내용 |
 |---|---|---|
-| 학습셋 | 학습 노트북 (SFT) | `question`, `context`, `answer_text`, `doc_title` (노트북 3절 형식) |
-| 개발 · 최종 평가 목록 | evaluation | 문서 ID(`source`) 목록, 최종 평가 문항 ID 목록 |
-| 검색용 코퍼스 | retrieval | 본문 + 출처(`source`, 페이지)만. 평가 질문 · 참고 답변 없음 |
-| 선호쌍 3쌍 이상 | 학습 노트북 (DPO 선택), README | 같은 질문 · 지문, chosen / rejected, 근거 원문 문장, 선호 이유 |
+| 학습 문항 | 학습 노트북 (SFT, `app.cli build-sft-data` 로 변환) | `load_items("train")` · `gold_passages()` → `QAItem` · `Passage` |
+| 개발 · 최종 평가 목록 | evaluation | `load_eval_items("dev" \| "final")` → 학습 전에 고정한 `QAItem` 목록 |
+| 검색용 코퍼스 | retrieval | `load_corpus()` → `Page`(본문 + `source` · 페이지)만. 평가 질문 · 참고 답변 없음 |
+| 선호쌍 3쌍 이상 | 학습 노트북 (DPO 선택), README | `packages/data/preference_pairs.jsonl` → `PreferencePair` (`common.checks.validate_preference_pairs` 통과) |
 
 ## 받을 파일 (Hugging Face `LDCC/korag`)
 
@@ -21,7 +21,7 @@ KoRAG 법률 원본을 내려받아 PDF 본문을 추출하고, 정제 · 문서
 | 평가 (validation) | `qa/validation-00000-of-00001-9ae4c13eb9fc68ad.parquet` | `sources/validation-00001-of-00002.parquet` (44MB) |
 
 질문 파일 필드: `question.content`, `source`(PDF 파일명 = 문서 기준), `pages`(근거 페이지), `answer`. `category=law` 만 쓴다.
-원본은 저장소 루트 `data/` 아래에 내려받고 커밋하지 않는다. 커밋하는 것은 내려받기 · 가공 코드뿐이다.
+원본과 가공 산출물은 `artifacts/`(`common.io.artifacts_dir`) 아래에 두고 커밋하지 않는다. 커밋하는 것은 내려받기 · 가공 코드뿐이다.
 
 ## 지킬 것
 
@@ -33,7 +33,7 @@ KoRAG 법률 원본을 내려받아 PDF 본문을 추출하고, 정제 · 문서
 - 최종 평가 목록은 학습 전에 확정하고 파일로 남긴다. 확정 후에는 바꾸지 않는다.
 - 학습 문항과 `context` 가 정확히 같은 평가 문항이 있는지 세어 evaluation 에 넘긴다.
 - 선호쌍은 학습 문서에서만 만든다. "모른다" 쌍을 만들 때 답 없는 지문은 같은 법령의 다른 부분에서 고른다 (전혀 다른 문서면 학습할 게 없다).
-- 학습 노트북 4절의 `TARGET_EXAMPLES`(기본 128) · `MAX_PER_DOCUMENT` 를 법률 문서 수(84개)에 맞추고, 요약형 답이면 `REQUIRE_VERBATIM_ANSWER=False` 를 검토한다.
+- 문서당 상한과 학습 문항 수는 이 모듈에서 정해 train 분할에 반영한다 (법률 문서 84개 기준). 요약형 답이 많으면 "답이 원문에 그대로 있는 문항만" 같은 필터를 쓸지 검토한다.
 
 ## 끝내기 전에
 
