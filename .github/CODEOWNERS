@@ -1,0 +1,40 @@
+# 코드 소유자. PR 이 이 경로를 바꾸면 담당자에게 리뷰 요청이 자동으로 간다.
+# 이 파일은 PR 의 base 브랜치(dev) 에 있어야 리뷰 요청이 간다.
+#
+#  - 마지막으로 일치하는 줄이 우선한다. 같은 줄의 소유자는 "그중 한 명"이면 된다.
+#  - 저장소 쓰기 권한이 없거나 없는 아이디는 GitHub 가 조용히 무시한다.
+#
+# 먼저 자리표시자(@REPLACE-...)를 실제 GitHub 아이디로 바꾼다.
+#   @REPLACE-data-owner        이정원 (데이터 파이프라인, 평가 보조)
+#   @REPLACE-retrieval-owner   최선영 (검색)
+#   @REPLACE-generation-owner  최완위 (답변 생성)
+#   @kangseung3120-crypto      강승규 (백엔드 서비스)  ← 본인 확인 필요. 다르면 고친다
+#   @calm-sea-psy              윤필수 (평가, 저장소 관리)
+
+# 기본: 아래 어디에도 걸리지 않는 파일
+*                          @calm-sea-psy @kangseung3120-crypto
+
+# 팀 공용 — 누구나 고칠 수 있다 (리뷰 요청은 전원에게 간다)
+/README.md                 @calm-sea-psy @kangseung3120-crypto @REPLACE-data-owner @REPLACE-retrieval-owner @REPLACE-generation-owner
+/docs/                     @calm-sea-psy @kangseung3120-crypto @REPLACE-data-owner @REPLACE-retrieval-owner @REPLACE-generation-owner
+/notebooks/                @calm-sea-psy @kangseung3120-crypto @REPLACE-data-owner @REPLACE-retrieval-owner @REPLACE-generation-owner
+/uv.lock                   @calm-sea-psy @kangseung3120-crypto @REPLACE-data-owner @REPLACE-retrieval-owner @REPLACE-generation-owner
+
+# 공용 계약과 조립 — 모든 모듈이 의존한다
+/packages/common/          @kangseung3120-crypto @calm-sea-psy
+/app/                      @kangseung3120-crypto @calm-sea-psy
+/pyproject.toml            @kangseung3120-crypto @calm-sea-psy
+/.env.example              @kangseung3120-crypto @calm-sea-psy
+
+# 규칙과 검사 도구 — 약해지지 않도록 관리자가 본다
+/.github/                  @calm-sea-psy @kangseung3120-crypto
+/CLAUDE.md                 @calm-sea-psy @kangseung3120-crypto
+/.gitignore                @calm-sea-psy @kangseung3120-crypto
+/.gitattributes            @calm-sea-psy @kangseung3120-crypto
+
+# 모듈
+/packages/data/            @REPLACE-data-owner
+/packages/retrieval/       @REPLACE-retrieval-owner
+/packages/generation/      @REPLACE-generation-owner
+/packages/service/         @kangseung3120-crypto
+/packages/evaluation/      @calm-sea-psy @REPLACE-data-owner
