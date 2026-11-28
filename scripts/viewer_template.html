@@ -1,0 +1,335 @@
+<title>KoRAG 인터페이스 계약</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* 레이아웃: 상단에 수업 공통 한도(스펙 띠) → 탭 → 지도·사전 본문. 법령 문서의 '조항 번호표' 느낌으로 절제 */
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --surface-2: #eef1f4;
+  --ink: #16202b; --muted: #5b6774; --line: #dbe1e7; --line-strong: #aab4bf;
+  --accent: #0e6a70; --accent-bg: #e0efef; --accent-ink: #0a4d52;
+  --ok: #2b7a4b; --warn: #9a6205; --err: #ad372d; --ext: #6b5aa6;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1418; --surface: #161e25; --surface-2: #1d2730;
+    --ink: #e4eaef; --muted: #93a0ac; --line: #2a3540; --line-strong: #4a5866;
+    --accent: #52c2c8; --accent-bg: #123539; --accent-ink: #a6e3e6;
+    --ok: #64c78f; --warn: #e0ad55; --err: #ef8a80; --ext: #b3a6ef; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1418; --surface: #161e25; --surface-2: #1d2730;
+  --ink: #e4eaef; --muted: #93a0ac; --line: #2a3540; --line-strong: #4a5866;
+  --accent: #52c2c8; --accent-bg: #123539; --accent-ink: #a6e3e6;
+  --ok: #64c78f; --warn: #e0ad55; --err: #ef8a80; --ext: #b3a6ef; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.65 var(--font-body); }
+.wrap { max-width: 1040px; margin: 0 auto; padding-block: 24px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size: 24px; line-height: 1.3; margin: 0 0 4px; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-size: 17px; margin: 0; text-wrap: balance; }
+h3 { font-size: 12px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+p { margin: 0; }
+.sub { color: var(--muted); font-size: 13.5px; max-width: 70ch; }
+code, pre, .mono { font-family: var(--font-mono); font-size: 12.5px; }
+pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 0; overflow-x: auto; white-space: pre; }
+.spec { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 18px 0 20px; }
+.spec div { background: var(--surface); padding: 10px 14px; min-width: 0; }
+.spec dt { font-size: 11px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; }
+.spec dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.spec dd small { font-weight: 400; color: var(--muted); font-family: var(--font-mono); font-size: 11.5px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; overflow-x: auto; }
+.tab { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 14px; padding: 9px 14px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.tab:hover { color: var(--ink); }
+.tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
+.tab:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+.stack { display: grid; gap: 14px; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 4px; background: var(--accent-bg); color: var(--accent-ink); letter-spacing: 0.02em; }
+.tag.ext { background: var(--surface-2); color: var(--ext); }
+.muted { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tlink { appearance: none; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--accent-ink); font: 500 12.5px var(--font-mono); padding: 1px 8px; border-radius: 4px; cursor: pointer; }
+.tlink:hover { border-color: var(--accent); }
+ol.rules { margin: 0; padding-left: 0; list-style: none; counter-reset: r; display: grid; gap: 6px; }
+ol.rules li { counter-increment: r; display: grid; grid-template-columns: 2.2em 1fr; gap: 4px; }
+ol.rules li::before { content: "제" counter(r) "항"; font-size: 11px; color: var(--accent-ink); font-weight: 600; padding-top: 3px; white-space: nowrap; }
+.fn { display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--line); }
+.fn:first-child { border-top: 0; padding-top: 0; }
+.fn .sig { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.fn .path { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 11.5px; letter-spacing: 0.04em; white-space: nowrap; }
+td.mono, td .mono { font-size: 12.5px; }
+.req { color: var(--err); font-weight: 700; }
+.s200 { color: var(--ok); } .s400, .s422 { color: var(--warn); } .s500, .s502, .s503, .s504 { color: var(--err); }
+.map { width: 100%; height: auto; display: block; min-width: 640px; }
+.map .box rect { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+.map .mod rect { fill: var(--accent-bg); stroke: var(--accent); }
+.map .ext rect { fill: var(--surface-2); stroke: var(--ext); stroke-dasharray: 4 3; }
+.map .sel rect { stroke-width: 2.5; }
+.map text { fill: var(--ink); font: 600 13.5px var(--font-body); }
+.map text.small { fill: var(--muted); font: 400 11px var(--font-mono); }
+.map text.lbl { fill: var(--accent-ink); font: 500 11px var(--font-mono); }
+.map .flow.sel text.lbl { font-weight: 700; text-decoration: underline; }
+.map .line { stroke: var(--accent); stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+.map .line.ext { stroke: var(--ext); }
+.map .hit { fill: transparent; }
+.map .click { cursor: pointer; }
+.map .common rect { fill: var(--surface-2); stroke: var(--line-strong); }
+.split { display: grid; grid-template-columns: 210px 1fr; gap: 14px; align-items: start; }
+.split > * { min-width: 0; }
+.side { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 8px); }
+.side h4 { margin: 10px 8px 4px; font-size: 11px; color: var(--muted); letter-spacing: 0.06em; }
+.side button { display: block; width: 100%; text-align: left; appearance: none; border: 0; background: none; color: var(--ink); font: 13px var(--font-mono); padding: 5px 8px; border-radius: 4px; cursor: pointer; }
+.side button[aria-current="true"] { background: var(--accent-bg); color: var(--accent-ink); font-weight: 600; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.seg button { appearance: none; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: 500 12.5px var(--font-mono); padding: 4px 10px; border-radius: 4px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-ink); }
+.foot { margin-top: 28px; font-size: 12px; color: var(--muted); }
+@media (max-width: 720px) { .split { grid-template-columns: 1fr; } .side { position: static; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+  <h1>KoRAG 파인튜닝 RAG · 인터페이스 계약</h1>
+  <p class="sub">팀 모듈이 서로 주고받는 함수·데이터 형식·파일·HTTP·오류의 약속입니다. 코드(<code>packages/common</code>의 타입·인터페이스·오류·상수, 각 패키지의 <code>create_*()</code>, 서비스 HTTP 경로)에서 자동으로 뽑았고, 코드가 원본입니다. 계약 변경은 승인 필수·추가만 허용·작은 PR 로 따로 올립니다.</p>
+
+  <dl class="spec" id="spec"></dl>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="map">모듈 지도</button>
+    <button class="tab" role="tab" data-tab="types">타입 사전</button>
+    <button class="tab" role="tab" data-tab="files">파일 계약</button>
+    <button class="tab" role="tab" data-tab="http">HTTP · 오류</button>
+    <button class="tab" role="tab" data-tab="config">상수 · 환경변수</button>
+  </div>
+
+  <section id="tab-map" class="stack">
+    <div class="panel scroll">
+      <svg class="map" viewBox="0 0 900 390" role="img" aria-label="모듈과 데이터 흐름 지도. 상자나 점선 화살표를 눌러 계약을 확인합니다.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </marker>
+        </defs>
+        <g class="box mod click" data-kind="module" data-id="data"><rect x="20" y="55" width="130" height="76" rx="6"/><text x="85" y="87" text-anchor="middle">데이터</text><text class="small" x="85" y="108" text-anchor="middle">data/</text></g>
+        <g class="box mod click" data-kind="module" data-id="retrieval"><rect x="225" y="55" width="130" height="76" rx="6"/><text x="290" y="87" text-anchor="middle">검색</text><text class="small" x="290" y="108" text-anchor="middle">retrieval/</text></g>
+        <g class="box mod click" data-kind="module" data-id="generation"><rect x="430" y="55" width="130" height="76" rx="6"/><text x="495" y="87" text-anchor="middle">답변 생성</text><text class="small" x="495" y="108" text-anchor="middle">generation/</text></g>
+        <g class="box mod click" data-kind="module" data-id="service"><rect x="635" y="55" width="130" height="76" rx="6"/><text x="700" y="87" text-anchor="middle">백엔드 서비스</text><text class="small" x="700" y="108" text-anchor="middle">service/</text></g>
+        <g class="box"><rect x="815" y="70" width="70" height="46" rx="6"/><text x="850" y="98" text-anchor="middle">사용자</text></g>
+        <g class="box mod click" data-kind="module" data-id="finetuning"><rect x="20" y="215" width="130" height="76" rx="6"/><text x="85" y="247" text-anchor="middle">파인튜닝</text><text class="small" x="85" y="268" text-anchor="middle">generation · Colab 노트북</text></g>
+        <g class="box ext click" data-kind="ext" data-id="endpoint"><rect x="225" y="215" width="130" height="76" rx="6"/><text x="290" y="247" text-anchor="middle">튜터 Endpoint</text><text class="small" x="290" y="268" text-anchor="middle">HF · vLLM</text></g>
+        <g class="box mod click" data-kind="module" data-id="evaluation"><rect x="430" y="215" width="130" height="76" rx="6"/><text x="495" y="247" text-anchor="middle">평가</text><text class="small" x="495" y="268" text-anchor="middle">evaluation/</text></g>
+
+        <g class="flow click" data-kind="flow" data-id="f-corpus"><rect class="hit" x="152" y="62" width="70" height="44"/><path class="line" d="M152 93H221" marker-end="url(#ah)"/><text class="lbl" x="187" y="84" text-anchor="middle">pages</text></g>
+        <g class="flow click" data-kind="flow" data-id="f-passage"><rect class="hit" x="357" y="62" width="70" height="44"/><path class="line" d="M357 93H426" marker-end="url(#ah)"/><text class="lbl" x="392" y="84" text-anchor="middle">Passage</text></g>
+        <g class="flow click" data-kind="flow" data-id="f-gen"><rect class="hit" x="562" y="62" width="70" height="44"/><path class="line" d="M562 93H631" marker-end="url(#ah)"/><text class="lbl" x="597" y="84" text-anchor="middle">Result</text></g>
+        <g class="flow click" data-kind="flow" data-id="f-http"><rect class="hit" x="767" y="62" width="46" height="44"/><path class="line" d="M767 93H811" marker-end="url(#ah)"/><text class="lbl" x="790" y="84" text-anchor="middle">HTTP</text></g>
+        <g class="flow click" data-kind="flow" data-id="f-train"><rect class="hit" x="60" y="133" width="100" height="80"/><path class="line" d="M85 133V211" marker-end="url(#ah)"/><text class="lbl" x="93" y="176">items_train</text></g>
+        <g class="flow click" data-kind="flow" data-id="f-hub"><rect class="hit" x="152" y="222" width="70" height="44"/><path class="line ext" d="M152 253H221" marker-end="url(#ah)"/><text class="lbl" x="187" y="244" text-anchor="middle">SHA</text></g>
+        <g class="flow click" data-kind="flow" data-id="f-call"><rect class="hit" x="330" y="140" width="110" height="70"/><path class="line ext" d="M340 213L440 135" marker-end="url(#ah)"/><text class="lbl" x="398" y="186">/v1/chat</text></g>
+        <g class="flow click" data-kind="flow" data-id="f-eval"><rect class="hit" x="470" y="133" width="100" height="80"/><path class="line" d="M495 133V211" marker-end="url(#ah)"/><text class="lbl" x="503" y="176">generate()</text></g>
+
+        <g class="box common"><rect x="20" y="318" width="745" height="38" rx="6"/><text x="392" y="342" text-anchor="middle">common · config · schemas · errors · tokens · io — 모든 모듈이 공유</text></g>
+        <text class="small" x="20" y="380">점선 화살표: 데이터가 지나는 길 · 보라: 수업 인프라(튜터 관리) · 모듈끼리는 import 하지 않고 app/ 이 create_*() 로 조립</text>
+      </svg>
+    </div>
+    <div id="detail" class="stack"></div>
+  </section>
+
+  <section id="tab-types" hidden>
+    <div class="split">
+      <nav class="side" id="type-list" aria-label="타입 목록"></nav>
+      <div id="type-detail" class="stack"></div>
+    </div>
+  </section>
+
+  <section id="tab-files" class="stack" hidden></section>
+  <section id="tab-http" class="stack" hidden></section>
+  <section id="tab-config" class="stack" hidden></section>
+
+  <p class="foot">생성: <code>scripts/build_contract.py</code> → <code>contracts/contract.json</code> (저장소에 올림), <code>contracts/viewer.html</code> (올리지 않음) · 계약이 바뀌면 다시 생성합니다. 계약 테스트가 코드와 다르면 실패합니다.</p>
+</div>
+
+<script id="data" type="application/json">__CONTRACT_JSON__</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = s => document.querySelector(s);
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat(Infinity)) { if (c == null || c === false) continue; e.append(c.nodeType ? c : document.createTextNode(String(c))); }
+  return e;
+}
+const mod = id => D.modules.find(m => m.id === id);
+const nodeName = id => ({ user: '사용자', endpoint: '튜터 Endpoint' })[id] || (mod(id) || {}).name || id;
+function linkify(text) {
+  return String(text).split(/([A-Za-z_]\w*)/).map(tok => D.types[tok] ? h('button', { class: 'tlink', type: 'button', onclick: () => openType(tok) }, tok) : tok);
+}
+const chips = names => names.length ? h('div', { class: 'chips' }, names.map(n => linkify(n))) : h('p', { class: 'muted' }, '없음');
+const rules = list => h('ol', { class: 'rules' }, list.map(r => h('li', {}, h('span', {}, r))));
+
+/* 스펙 띠 */
+const M = D.model;
+$('#spec').append(
+  h('div', {}, h('dt', {}, '기본 모델'), h('dd', {}, M.base_id.split('/')[1], h('br'), h('small', {}, '@' + M.base_revision.slice(0, 12) + '…'))),
+  h('div', {}, h('dt', {}, 'Endpoint 한도'), h('dd', {}, M.max_total_tokens.toLocaleString() + '토큰', h('br'), h('small', {}, '입력 + 출력 합계'))),
+  h('div', {}, h('dt', {}, '입력 / 출력'), h('dd', {}, M.max_input_tokens.toLocaleString() + ' / ' + M.max_new_tokens), ),
+  h('div', {}, h('dt', {}, '학습'), h('dd', {}, 'QLoRA r=16', h('br'), h('small', {}, 'Colab L4 · Unsloth'))),
+  h('div', {}, h('dt', {}, '제출'), h('dd', {}, 'aicampusLLM/teamNN', h('br'), h('small', {}, '개인 브랜치 · 40자리 SHA')))
+);
+
+/* 탭 (hash 로 공유 가능) */
+const TABS = ['map', 'types', 'files', 'http', 'config'];
+function showTab(name, push = true) {
+  if (!TABS.includes(name)) name = 'map';
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  TABS.forEach(t => { $('#tab-' + t).hidden = t !== name; });
+  if (push && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1), false));
+
+/* 모듈 지도 */
+function select(kind, id) {
+  document.querySelectorAll('.map [data-kind]').forEach(g => g.classList.toggle('sel', g.dataset.kind === kind && g.dataset.id === id));
+  const box = $('#detail'); box.replaceChildren();
+  if (kind === 'flow') {
+    const f = D.flows.find(x => x.id === id);
+    box.append(h('div', { class: 'panel stack' },
+      h('div', { class: 'head' }, h('h2', {}, nodeName(f.from) + ' → ' + nodeName(f.to)), h('span', { class: 'tag' }, '데이터 흐름')),
+      h('p', { class: 'mono muted' }, f.via),
+      h('div', {}, h('h3', {}, '오가는 타입'), chips(f.types)),
+      h('div', {}, h('h3', {}, '이 길에서 지킬 것'), rules(f.rules))));
+    return;
+  }
+  if (kind === 'ext') {
+    const fl = D.flows.filter(f => f.from === id || f.to === id);
+    box.append(h('div', { class: 'panel stack' },
+      h('div', { class: 'head' }, h('h2', {}, '튜터 Endpoint'), h('span', { class: 'tag ext' }, '수업 인프라')),
+      h('p', {}, '튜터가 팀 브랜치의 제출 SHA 를 배포합니다. 서빙 파일 serve_team.py 는 수정하지 않습니다. 학생은 호출만 합니다.'),
+      fl.map(f => h('div', {}, h('h3', {}, nodeName(f.from) + ' → ' + nodeName(f.to) + ' · ' + f.via), rules(f.rules)))));
+    return;
+  }
+  const m = mod(id);
+  box.append(h('div', { class: 'panel stack' },
+    h('div', { class: 'head' }, h('h2', {}, m.name), h('span', { class: 'tag' }, m.folder), h('span', { class: 'muted', style: 'font-size:13px' }, '담당: ' + m.owner)),
+    h('p', {}, m.scope),
+    m.api_detail.length ? h('div', {}, h('h3', {}, '공개 함수 (다른 모듈이 부르는 것)'), h('div', {}, m.api_detail.map(f =>
+      h('div', { class: 'fn' }, h('span', { class: 'path' }, f.path), h('span', { class: 'sig' }, linkify(f.sig)), f.doc ? h('span', { class: 'muted', style: 'font-size:13px' }, f.doc) : null)))) : null,
+    m.cli.length ? h('div', {}, h('h3', {}, '실행 명령'), h('pre', {}, m.cli.join('\n'))) : null,
+    h('div', {}, h('h3', {}, '관련 타입'), chips(m.types)),
+    h('div', {}, h('h3', {}, '구현이 지킬 약속'), rules(m.rules)),
+    h('div', {}, h('h3', {}, '들어오고 나가는 흐름'), h('div', { class: 'chips' },
+      D.flows.filter(f => f.from === id || f.to === id).map(f => h('button', { class: 'tlink', type: 'button', onclick: () => select('flow', f.id) }, nodeName(f.from) + ' → ' + nodeName(f.to)))))));
+}
+document.querySelectorAll('.map [data-kind]').forEach(g => {
+  g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button');
+  g.addEventListener('click', () => select(g.dataset.kind, g.dataset.id));
+  g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(g.dataset.kind, g.dataset.id); } });
+});
+
+/* 타입 사전 */
+let currentType = null;
+function usedBy(name) {
+  return [...D.modules.filter(m => m.types.includes(name)).map(m => m.name),
+          ...D.flows.filter(f => f.types.includes(name)).map(f => nodeName(f.from) + '→' + nodeName(f.to))];
+}
+function renderTypeList() {
+  const nav = $('#type-list'); nav.replaceChildren();
+  const groups = {};
+  Object.entries(D.types).forEach(([n, t]) => (groups[t.group] ||= []).push(n));
+  Object.entries(groups).forEach(([g, names]) => {
+    nav.append(h('h4', {}, g));
+    names.forEach(n => nav.append(h('button', { type: 'button', 'aria-current': String(n === currentType), onclick: () => openType(n) }, n)));
+  });
+}
+function openType(name, switchTab = true) {
+  currentType = name; if (switchTab) showTab('types'); renderTypeList();
+  const t = D.types[name], box = $('#type-detail'); box.replaceChildren();
+  const files = D.files.filter(f => f.schema === name || f.schema.includes(name)).map(f => f.path);
+  const body = t.kind === 'enum'
+    ? h('div', { class: 'chips' }, t.values.map(v => h('code', { class: 'tlink', style: 'cursor:default' }, JSON.stringify(v))))
+    : h('div', { class: 'scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['필드', '타입', '필수', '기본값', '제약', '설명'].map(x => h('th', {}, x)))),
+        h('tbody', {}, t.fields.map(f => h('tr', {},
+          h('td', { class: 'mono' }, f.name), h('td', { class: 'mono' }, linkify(f.type)),
+          h('td', {}, f.required ? h('span', { class: 'req' }, '필수') : h('span', { class: 'muted' }, '선택')),
+          h('td', { class: 'mono' }, f.default ?? ''), h('td', { class: 'mono' }, f.constraints.join(', ')), h('td', {}, f.doc))))));
+  box.append(h('div', { class: 'panel stack' },
+    h('div', { class: 'head' }, h('h2', { class: 'mono' }, name), h('span', { class: 'tag' }, t.kind === 'enum' ? '값 목록' : (t.extra === 'forbid' ? '모르는 필드 금지' : '모델'))),
+    t.doc ? h('p', { style: 'white-space:pre-line' }, t.doc) : null,
+    body,
+    h('div', {}, h('h3', {}, '쓰는 곳'), h('p', { class: 'muted' }, usedBy(name).join(' · ') || '-')),
+    files.length ? h('div', {}, h('h3', {}, '이 형식으로 저장되는 파일'), h('pre', {}, files.join('\n'))) : null));
+}
+
+/* 파일 계약 */
+$('#tab-files').append(h('div', { class: 'panel stack' },
+  h('div', { class: 'head' }, h('h2', {}, '모듈 사이를 오가는 파일'), h('span', { class: 'tag' }, 'artifacts/ 는 git 제외')),
+  h('p', { class: 'muted' }, 'JSONL 은 읽을 때 스키마로 검증합니다. 형식이 틀린 줄이 있으면 파일 이름과 줄 번호로 에러가 납니다. Colab 에서는 ARTIFACTS_DIR 로 Drive 경로를 지정합니다.'),
+  h('div', { class: 'scroll' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['파일', '만드는 곳', '읽는 곳', '형식'].map(x => h('th', {}, x)))),
+    h('tbody', {}, D.files.map(f => h('tr', {}, h('td', { class: 'mono' }, f.path), h('td', {}, f.producer), h('td', {}, f.consumer), h('td', { class: 'mono' }, linkify(f.schema)))))))));
+
+/* HTTP · 오류 */
+const ex = D.examples;
+let exKey = 'answered';
+const exPre = h('pre', {});
+const segBtns = ['answered', 'no_context', 'error', 'health'].map(k => h('button', { type: 'button', 'aria-pressed': String(k === exKey), onclick: () => { exKey = k; showEx(); } }, k));
+function showEx() { segBtns.forEach(b => b.setAttribute('aria-pressed', String(b.textContent === exKey))); exPre.textContent = JSON.stringify(ex[exKey], null, 2); }
+$('#tab-http').append(
+  ...D.http.map(op => h('div', { class: 'panel stack' },
+    h('div', { class: 'head' }, h('h2', { class: 'mono' }, op.method + ' ' + op.path), op.request ? h('span', { class: 'muted' }, '본문 ', linkify(op.request)) : null),
+    h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['상태', '응답 형식', '언제'].map(x => h('th', {}, x)))),
+      h('tbody', {}, op.responses.map(r => h('tr', {}, h('td', { class: 'mono s' + r.status }, r.status), h('td', { class: 'mono' }, r.model ? linkify(r.model) : '-'), h('td', {}, r.description)))))))),
+  h('div', { class: 'panel stack' },
+    h('div', { class: 'head' }, h('h2', {}, 'status 별 화면 처리'), h('span', { class: 'tag' }, 'QueryResponse.status')),
+    h('div', { class: 'scroll' }, h('table', {}, h('tbody', {},
+      h('tr', {}, h('td', { class: 'mono s200' }, 'answered'), h('td', {}, '답변 + 출처(PDF 파일명 · 쪽). 출처는 모델 입력에 실제로 들어간 지문만')),
+      h('tr', {}, h('td', { class: 'mono s400' }, 'no_context'), h('td', {}, '검색 결과 0건. 모델을 호출하지 않았다는 안내와 질문 보완 요청 (HTTP 200)')),
+      h('tr', {}, h('td', { class: 'mono s500' }, 'error'), h('td', {}, '사용자에게는 짧은 안내, error_code 와 trace_id 는 로그·Langfuse 확인용')))))),
+  h('div', { class: 'panel stack' },
+    h('div', { class: 'head' }, h('h2', {}, '예시'), h('span', { class: 'muted mono', style: 'font-size:12px' }, 'POST /query ← ' + JSON.stringify(ex.request))),
+    h('div', { class: 'seg' }, segBtns), exPre),
+  h('div', { class: 'panel stack' },
+    h('div', { class: 'head' }, h('h2', {}, '오류 코드'), h('span', { class: 'tag' }, 'common/errors.py')),
+    h('p', { class: 'muted' }, '실패는 이 예외로만 알립니다. 잡았으면 로그를 남기고 다시 올리거나, 서비스에서 error_code 응답으로 바꿉니다. except: pass 와 기본값 대체는 금지입니다.'),
+    h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['error_code', 'HTTP', '예외', '뜻'].map(x => h('th', {}, x)))),
+      h('tbody', {}, D.errors.map(e => h('tr', {}, h('td', { class: 'mono' }, e.code), h('td', { class: 'mono s' + e.http }, e.http), h('td', { class: 'mono' }, e.name), h('td', {}, e.doc || (e.name === 'ProjectError' ? '모든 팀 예외의 부모. 직접 쓰지 않는다' : ''))))))))
+);
+showEx();
+
+/* 설정 */
+const owners = { constants: '수업 공통 상수 (common/constants.py, 튜터 안내)', env: '환경변수 (.env, 비밀값은 커밋 금지)' };
+const sections = {};
+D.config.forEach(c => (sections[c.key.split('.')[0]] ||= []).push(c));
+$('#tab-config').append(h('div', { class: 'panel stack' },
+  h('div', { class: 'head' }, h('h2', {}, '상수 · 환경변수'), h('span', { class: 'tag' }, '모듈 세부 설정은 각 패키지 안')),
+  h('p', { class: 'muted' }, '수업 공통 상수는 튜터 확인 없이 바꾸지 않습니다. 환경변수는 app/ 이 읽어 모듈에 넘겨줍니다. 각 모듈의 실험 설정(top_k, 학습률 등)은 자기 패키지 안에 두므로 계약에 들어가지 않습니다 (충돌 방지).'),
+  h('div', { class: 'scroll' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['이름', '값 / 예시', '타입', '설명'].map(x => h('th', {}, x)))),
+    h('tbody', {}, Object.entries(sections).map(([s, rows]) => [
+      h('tr', {}, h('td', { colspan: '4', style: 'background:var(--surface-2);font-weight:600' }, s + ' · ' + (owners[s] || ''))),
+      rows.map(c => h('tr', {}, h('td', { class: 'mono' }, c.key), h('td', { class: 'mono' }, JSON.stringify(c.value)), h('td', { class: 'mono' }, c.type), h('td', { class: 'mono' }, c.constraints.join(', '))))
+    ]))))));
+
+/* 시작 */
+select('module', 'generation');
+openType('QAItem', false);
+showTab(location.hash.slice(1) || 'map', false);
+</script>
