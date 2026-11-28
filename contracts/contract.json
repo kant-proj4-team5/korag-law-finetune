@@ -1,0 +1,1264 @@
+{
+ "title": "KoRAG 파인튜닝 RAG 인터페이스 계약",
+ "model": {
+  "base_id": "unsloth/Qwen3-14B-unsloth-bnb-4bit",
+  "base_revision": "46105e245750aad3be7fd1d81c21cb03a0e438ed",
+  "max_total_tokens": 2048,
+  "max_new_tokens": 256,
+  "max_input_tokens": 1792
+ },
+ "modules": [
+  {
+   "id": "data",
+   "name": "데이터",
+   "folder": "packages/data/",
+   "owner": "1. 데이터 파이프라인",
+   "iface": "DataProvider",
+   "entry": "data.create_data_provider",
+   "scope": "다운로드, PDF 추출, 정제, 문서 단위 분할, 검색 코퍼스, 선호쌍 3쌍 이상 작성",
+   "cli": [
+    "uv run python -m app.cli prepare-data"
+   ],
+   "types": [
+    "Page",
+    "QAItem",
+    "PreferencePair",
+    "Passage",
+    "Split",
+    "Stage"
+   ],
+   "rules": [
+    "같은 문서의 문항은 한 split 에만 (common.checks.validate_split)",
+    "평가 문항(dev·final)은 학습 전에 고정하고 매번 같은 목록·순서로 돌려준다",
+    "선호쌍은 common.checks.validate_preference_pairs 를 통과해야 한다 (3쌍 이상, 학습 문항, 원문 근거)",
+    "코퍼스에는 질문·정답을 넣지 않는다. 버린 문항은 이유와 함께 남긴다"
+   ],
+   "api_detail": [
+    {
+     "path": "data.create_data_provider  (app 이 부르는 진입점)",
+     "sig": "create_data_provider() -> DataProvider",
+     "doc": ""
+    },
+    {
+     "path": "common.interfaces.DataProvider",
+     "sig": "prepare(self) -> dict",
+     "doc": "다운로드 → 추출 → 정제 → 문서 단위 분할 → 파일 저장. 요약(문항 수·제외 수 등)을 돌려준다."
+    },
+    {
+     "path": "common.interfaces.DataProvider",
+     "sig": "load_corpus(self) -> list[Page]",
+     "doc": "검색 코퍼스. 질문·정답은 들어가지 않는다. 비어 있으면 IndexNotReadyError."
+    },
+    {
+     "path": "common.interfaces.DataProvider",
+     "sig": "load_items(self, split: Split) -> list[QAItem]",
+     "doc": "split 의 문항 전체. 같은 문서의 문항은 한 split 에만 있다."
+    },
+    {
+     "path": "common.interfaces.DataProvider",
+     "sig": "load_eval_items(self, stage: Stage) -> list[QAItem]",
+     "doc": "학습 전에 고정한 평가 문항 (dev: 개발 비교, final: 최종 평가). 매번 같은 목록·순서."
+    },
+    {
+     "path": "common.interfaces.DataProvider",
+     "sig": "gold_passages(self, item: QAItem) -> list[Passage]",
+     "doc": "문항의 지정 원문(근거 페이지). 개발 비교와 SFT 입력에 쓴다."
+    },
+    {
+     "path": "common.interfaces.DataProvider",
+     "sig": "load_preference_pairs(self) -> list[PreferencePair]",
+     "doc": "선호쌍. common.checks.validate_preference_pairs 를 통과한 것만 돌려준다."
+    }
+   ]
+  },
+  {
+   "id": "retrieval",
+   "name": "검색",
+   "folder": "packages/retrieval/",
+   "owner": "2. 검색",
+   "iface": "Retriever",
+   "entry": "retrieval.create_retriever",
+   "scope": "청크, 인덱스, 리트리버(BM25) + (벡터 검색, 리랭킹)",
+   "cli": [],
+   "types": [
+    "Page",
+    "Passage"
+   ],
+   "rules": [
+    "점수 내림차순, rank 1부터, 최대 k개. 같은 입력이면 같은 chunk_id",
+    "근거가 없으면 빈 리스트(실패 아님), 빈 질문은 RetrievalError, 코퍼스가 비면 IndexNotReadyError",
+    "as_langchain(k) 는 같은 검색을 LangChain 검색기로 (Document.metadata = Passage 필드)"
+   ],
+   "api_detail": [
+    {
+     "path": "retrieval.create_retriever  (app 이 부르는 진입점)",
+     "sig": "create_retriever(corpus: list[Page]) -> Retriever",
+     "doc": ""
+    },
+    {
+     "path": "common.interfaces.Retriever",
+     "sig": "retrieve(self, query: str, k: int) -> list[Passage]",
+     "doc": "점수 내림차순, rank 1부터, 최대 k개. 근거가 없으면 빈 리스트(실패 아님). 빈 질문은 RetrievalError."
+    },
+    {
+     "path": "common.interfaces.Retriever",
+     "sig": "as_langchain(self, k: int) -> Any",
+     "doc": "같은 검색을 LangChain BaseRetriever 로 (발제문: LangChain 검색기). Document.metadata 는 Passage 필드."
+    }
+   ]
+  },
+  {
+   "id": "generation",
+   "name": "답변 생성",
+   "folder": "packages/generation/",
+   "owner": "3. 답변 생성",
+   "iface": "Generator",
+   "entry": "generation.create_generator",
+   "scope": "컨텍스트 조립, 프롬프트 템플릿, Endpoint 호출",
+   "cli": [],
+   "types": [
+    "Passage",
+    "GenerationResult"
+   ],
+   "rules": [
+    "지문 순서를 바꾸지 않는다. 실제 입력(채팅 템플릿 포함) ≤ 1,792토큰",
+    "학습(SFT·DPO)과 추론이 같은 build_messages() 를 쓴다",
+    "모든 버전(base·sft·dpo)에 같은 생성 설정. 정답(answer)은 입력에 넣지 않는다",
+    "빈 답·<think> 남은 답·끊긴 답은 OutputInvalidError. 빈 passages 는 ValueError"
+   ],
+   "api_detail": [
+    {
+     "path": "generation.create_generator  (app 이 부르는 진입점)",
+     "sig": "create_generator(token_counter: Callable[[str], int]) -> Generator",
+     "doc": ""
+    },
+    {
+     "path": "common.interfaces.Generator",
+     "sig": "build_messages(self, question: str, passages: list[Passage]) -> list[dict]",
+     "doc": "모델 입력 [system, user]. SFT 학습 데이터도 이 함수로 만든다 (학습·추론 같은 형식)."
+    },
+    {
+     "path": "common.interfaces.Generator",
+     "sig": "generate(self, question: str, passages: list[Passage], version: str, *, callbacks: list | None = None) -> GenerationResult",
+     "doc": "지문 순서를 바꾸지 않는다(빼거나 자를 수는 있음: dropped_passages·truncated_passages 에 기록).\n입력 ≤ 1,792토큰. 같은 version 이면 같은 생성 설정. 빈 passages 는 ValueError, 근거를 하나도 못 넣으면 InputTooLongError."
+    },
+    {
+     "path": "common.interfaces.Generator",
+     "sig": "warmup(self, version: str) -> None",
+     "doc": "잠든 Endpoint 를 깨운다 (mock 은 아무것도 하지 않음)."
+    }
+   ]
+  },
+  {
+   "id": "service",
+   "name": "백엔드 서비스",
+   "folder": "packages/service/",
+   "owner": "4. 백엔드 서비스",
+   "iface": "QAService",
+   "entry": "service.create_qa_service",
+   "scope": "FastAPI, 체인, Langfuse, 오류 처리",
+   "cli": [
+    "uv run uvicorn app.api:create_app --factory --reload"
+   ],
+   "types": [
+    "QueryRequest",
+    "QueryResponse",
+    "Source"
+   ],
+   "rules": [
+    "사용자는 질문만 보낸다. 검색·생성·응답이 하나의 Langfuse trace 에",
+    "sources 는 실제로 모델 입력에 들어간 지문 기준",
+    "예상한 실패는 status=error + error_code + HTTP 상태, 예상 못 한 예외는 app 이 500 QueryResponse 로",
+    "검색 결과가 없으면 모델을 부르지 않고 status=no_context"
+   ],
+   "api_detail": [
+    {
+     "path": "service.create_qa_service  (app 이 부르는 진입점)",
+     "sig": "create_qa_service(retriever: Retriever, generator: Generator, tracer: Tracer, version: str, top_k: int) -> QAService",
+     "doc": ""
+    },
+    {
+     "path": "common.interfaces.QAService",
+     "sig": "answer(self, request: QueryRequest) -> tuple[QueryResponse, int]",
+     "doc": "(응답, HTTP 상태코드). 예상한 실패는 status=error + error_code 로 돌려준다."
+    }
+   ]
+  },
+  {
+   "id": "evaluation",
+   "name": "평가",
+   "folder": "packages/evaluation/",
+   "owner": "5. 평가",
+   "iface": "Evaluator",
+   "entry": "evaluation.create_evaluator",
+   "scope": "판정 기준, 평가 실행기, 비교표, 버전 선택",
+   "cli": [
+    "uv run python -m app.cli eval-run --stage dev|final --version base|sft|dpo|mock",
+    "uv run python -m app.cli eval-sheet --stage dev|final",
+    "uv run python -m app.cli eval-compare --stage dev|final"
+   ],
+   "types": [
+    "QAItem",
+    "Passage",
+    "GenerationResult",
+    "Stage"
+   ],
+   "rules": [
+    "고정 평가 문항 전체를 실행, 실패 문항도 status=error 로 남긴다",
+    "final 은 검색을 한 번만 해 저장하고 모든 버전이 같은 지문·순서를 받는다",
+    "버전 간 입력이 다르면 비교표를 만들지 않는다. 판정 기준 2개 이상, 최종 20문항 이상 직접 대조"
+   ],
+   "api_detail": [
+    {
+     "path": "evaluation.create_evaluator  (app 이 부르는 진입점)",
+     "sig": "create_evaluator(data: DataProvider, retriever: Retriever, generator: Generator, top_k: int) -> Evaluator",
+     "doc": ""
+    },
+    {
+     "path": "common.interfaces.Evaluator",
+     "sig": "run(self, stage: Stage, version: str) -> dict",
+     "doc": "고정 평가 문항 전체를 실행해 저장. 실패 문항도 status=error 로 남긴다. 요약을 돌려준다."
+    },
+    {
+     "path": "common.interfaces.Evaluator",
+     "sig": "make_sheet(self, stage: Stage) -> None",
+     "doc": "사람이 Y/N 을 채울 판정 시트(CSV)를 만든다."
+    },
+    {
+     "path": "common.interfaces.Evaluator",
+     "sig": "compare(self, stage: Stage) -> str",
+     "doc": "비교표(markdown). 버전 간 입력이 다르면 DataValidationError."
+    }
+   ]
+  },
+  {
+   "id": "finetuning",
+   "name": "파인튜닝",
+   "folder": "notebooks/",
+   "owner": "3. 답변 생성 (+ DPO 희망자)",
+   "iface": null,
+   "entry": null,
+   "scope": "Colab L4 노트북: SFT(필수, QLoRA r≤16), DPO(선택), 팀 브랜치 제출, 새 Colab 복원 확인",
+   "cli": [
+    "uv run python -m app.cli build-sft-data",
+    "notebooks/sft_colab.ipynb",
+    "notebooks/dpo_colab.ipynb (선택)"
+   ],
+   "types": [
+    "QAItem",
+    "PreferencePair"
+   ],
+   "rules": [
+    "기본 모델·리비전·채팅 템플릿·r>16 변경은 학습 전에 튜터 확인",
+    "길이를 자르지 않는다 (입력+256 > 2,048, 답변 > 256 이면 에러). 답변 토큰에만 손실",
+    "손실 NaN/inf·스텝 미달·제출 파일 4종 누락이면 멈춘다 (generation.finetune.checks)",
+    "main 브랜치 금지. 새 Colab 에서 같은 SHA 로 입력·답변이 학습 직후와 같아야 한다"
+   ],
+   "api_detail": []
+  }
+ ],
+ "flows": [
+  {
+   "id": "f-corpus",
+   "from": "data",
+   "to": "retrieval",
+   "label": "corpus",
+   "types": [
+    "Page"
+   ],
+   "via": "app 이 data.load_corpus() 를 retrieval.create_retriever(corpus) 에 넘김",
+   "rules": [
+    "질문·정답은 코퍼스에 없다"
+   ]
+  },
+  {
+   "id": "f-passage",
+   "from": "retrieval",
+   "to": "generation",
+   "label": "Passage",
+   "types": [
+    "Passage"
+   ],
+   "via": "service·evaluation 이 retrieve() 결과를 generate() 에 넘김",
+   "rules": [
+    "순서 = 우선순위, 바꾸지 않는다",
+    "빈 리스트면 생성하지 않는다"
+   ]
+  },
+  {
+   "id": "f-gen",
+   "from": "generation",
+   "to": "service",
+   "label": "GenerationResult",
+   "types": [
+    "GenerationResult"
+   ],
+   "via": "generate(question, passages, version)",
+   "rules": [
+    "used_passages 로 출처를 만든다",
+    "실패는 common.errors 예외"
+   ]
+  },
+  {
+   "id": "f-http",
+   "from": "service",
+   "to": "user",
+   "label": "HTTP",
+   "types": [
+    "QueryRequest",
+    "QueryResponse"
+   ],
+   "via": "POST /query · GET /health",
+   "rules": [
+    "질문 1~500자(앞뒤 공백 제거), 모르는 필드는 422",
+    "오류도 QueryResponse 형식"
+   ]
+  },
+  {
+   "id": "f-train",
+   "from": "data",
+   "to": "finetuning",
+   "label": "build-sft-data",
+   "types": [
+    "QAItem",
+    "PreferencePair"
+   ],
+   "via": "app.cli build-sft-data → artifacts/finetune/",
+   "rules": [
+    "train 문서만",
+    "입력은 generation.build_messages(질문, 지정 원문)"
+   ]
+  },
+  {
+   "id": "f-hub",
+   "from": "finetuning",
+   "to": "endpoint",
+   "label": "40자리 SHA",
+   "types": [],
+   "via": "aicampusLLM/teamNN 개인 브랜치 → 튜터 배포 요청",
+   "rules": [
+    "제출 파일 4종",
+    "튜터 회신의 주소·모델명을 .env 에"
+   ]
+  },
+  {
+   "id": "f-call",
+   "from": "endpoint",
+   "to": "generation",
+   "label": "/v1/chat/completions",
+   "types": [],
+   "via": "Bearer HF_TOKEN (팀 호출 토큰), vLLM",
+   "rules": [
+    "입력+출력 2,048토큰, max_tokens 256, enable_thinking False",
+    "첫 요청 503 = 잠든 Endpoint, 409 = 팀 모델 미배포"
+   ]
+  },
+  {
+   "id": "f-eval",
+   "from": "generation",
+   "to": "evaluation",
+   "label": "generate()",
+   "types": [
+    "GenerationResult",
+    "QAItem"
+   ],
+   "via": "app 이 data·retrieval·generation 을 evaluation.create_evaluator 에 넘김",
+   "rules": [
+    "정답은 판정용 결과 파일에만",
+    "base·sft 같은 입력"
+   ]
+  }
+ ],
+ "types": {
+  "Page": {
+   "kind": "model",
+   "group": "데이터",
+   "doc": "정제된 PDF 한 페이지 (검색 코퍼스 단위).",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "doc_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "문서 id. 내용이 같은 PDF 는 같은 doc_id"
+    },
+    {
+     "name": "source",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "PDF 파일명 (출처 표시용)"
+    },
+    {
+     "name": "page",
+     "type": "int",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "≥ 1"
+     ],
+     "doc": "1부터"
+    },
+    {
+     "name": "text",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "정제된 본문"
+    }
+   ]
+  },
+  "QAItem": {
+   "kind": "model",
+   "group": "데이터",
+   "doc": "질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "qid",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "문항 id (전체에서 유일)"
+    },
+    {
+     "name": "split",
+     "type": "'train' | 'dev' | 'final'",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "문서 단위 분할"
+    },
+    {
+     "name": "doc_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "출처 문서 id"
+    },
+    {
+     "name": "source",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "출처 PDF 파일명"
+    },
+    {
+     "name": "pages",
+     "type": "list[int]",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "근거 페이지 (1부터)"
+    },
+    {
+     "name": "question",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "질문"
+    },
+    {
+     "name": "answer",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "참고 답변 (모델 입력 금지)"
+    }
+   ]
+  },
+  "PreferencePair": {
+   "kind": "model",
+   "group": "데이터",
+   "doc": "선호쌍 한 건 (팀당 3쌍 이상 필수, 학습 문항으로만).",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "qid",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "train 문항 id"
+    },
+    {
+     "name": "question",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "그 문항의 질문과 같아야 함"
+    },
+    {
+     "name": "chosen",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "원문에 더 충실한 답변"
+    },
+    {
+     "name": "rejected",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "조건을 틀리거나 빠뜨린 답변"
+    },
+    {
+     "name": "reason",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "어느 조건에서 갈리는지"
+    },
+    {
+     "name": "evidence",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "판단 근거가 된 원문 문장 (PDF 에 실제로 있는 문장)"
+    }
+   ]
+  },
+  "Passage": {
+   "kind": "model",
+   "group": "검색",
+   "doc": "모델에 줄 지문 한 건 (검색 청크 또는 지정 원문 페이지).",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "chunk_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "지문 id (같은 입력이면 버전 간 같아야 함)"
+    },
+    {
+     "name": "doc_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "출처 문서 id"
+    },
+    {
+     "name": "source",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "PDF 파일명"
+    },
+    {
+     "name": "page",
+     "type": "int",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "≥ 1"
+     ],
+     "doc": "1부터"
+    },
+    {
+     "name": "text",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "지문 본문"
+    },
+    {
+     "name": "score",
+     "type": "float | None",
+     "required": false,
+     "default": "None",
+     "constraints": [],
+     "doc": "검색 점수 (지정 원문은 None)"
+    },
+    {
+     "name": "rank",
+     "type": "int | None",
+     "required": false,
+     "default": "None",
+     "constraints": [],
+     "doc": "1부터, 점수 내림차순"
+    }
+   ]
+  },
+  "GenerationResult": {
+   "kind": "model",
+   "group": "생성",
+   "doc": "generate() 결과.",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "answer",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "검증을 통과한 답변 (빈 답 금지)"
+    },
+    {
+     "name": "model_version",
+     "type": "'base' | 'sft' | 'dpo' | 'mock'",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "base | sft | dpo | mock"
+    },
+    {
+     "name": "model_name",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "실제 호출한 모델명"
+    },
+    {
+     "name": "used_passages",
+     "type": "list[Passage]",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "실제로 모델 입력에 들어간 지문 (순서 그대로)"
+    },
+    {
+     "name": "dropped_passages",
+     "type": "list[str]",
+     "required": false,
+     "default": "[]",
+     "constraints": [],
+     "doc": "입력 한도 때문에 빠진 chunk_id"
+    },
+    {
+     "name": "truncated_passages",
+     "type": "list[str]",
+     "required": false,
+     "default": "[]",
+     "constraints": [],
+     "doc": "입력 한도에 맞추려고 앞부분만 넣은 지문의 chunk_id"
+    },
+    {
+     "name": "messages",
+     "type": "list[dict]",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "모델에 보낸 실제 입력 (system, user)"
+    },
+    {
+     "name": "input_tokens",
+     "type": "int",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "≤ 1792"
+     ],
+     "doc": "채팅 템플릿 포함 실제 입력 토큰 수 (≤ 1,792)"
+    },
+    {
+     "name": "latency_ms",
+     "type": "float",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "모델 호출 시간"
+    }
+   ]
+  },
+  "QueryRequest": {
+   "kind": "model",
+   "group": "HTTP",
+   "doc": "POST /query 본문. 사용자는 질문만 보낸다.",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "question",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1",
+      "최대 길이 500"
+     ],
+     "doc": "사용자 질문 (앞뒤 공백 제거 후 1~500자)"
+    }
+   ]
+  },
+  "Source": {
+   "kind": "model",
+   "group": "HTTP",
+   "doc": "답변 근거 출처 (실제로 모델 입력에 들어간 지문만).",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "source",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "PDF 파일명"
+    },
+    {
+     "name": "page",
+     "type": "int",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "1부터"
+    },
+    {
+     "name": "chunk_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "지문 id"
+    }
+   ]
+  },
+  "QueryResponse": {
+   "kind": "model",
+   "group": "HTTP",
+   "doc": "POST /query 응답. 오류(4xx/5xx)도 같은 형식이다.",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "request_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "요청 id"
+    },
+    {
+     "name": "status",
+     "type": "'answered' | 'no_context' | 'error'",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "답변 / 검색 결과 없음(모델 미호출) / 오류"
+    },
+    {
+     "name": "answer",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [],
+     "doc": "답변 또는 사용자 안내 문구"
+    },
+    {
+     "name": "sources",
+     "type": "list[Source]",
+     "required": false,
+     "default": "[]",
+     "constraints": [],
+     "doc": "answered 일 때만"
+    },
+    {
+     "name": "model_version",
+     "type": "str | None",
+     "required": false,
+     "default": "None",
+     "constraints": [],
+     "doc": "base | sft | dpo | mock"
+    },
+    {
+     "name": "model_name",
+     "type": "str | None",
+     "required": false,
+     "default": "None",
+     "constraints": [],
+     "doc": "실제 호출한 모델명"
+    },
+    {
+     "name": "latency_ms",
+     "type": "float | None",
+     "required": false,
+     "default": "None",
+     "constraints": [],
+     "doc": "요청 전체 처리 시간"
+    },
+    {
+     "name": "trace_id",
+     "type": "str | None",
+     "required": false,
+     "default": "None",
+     "constraints": [],
+     "doc": "Langfuse trace id (기록을 끄면 None)"
+    },
+    {
+     "name": "error_code",
+     "type": "str | None",
+     "required": false,
+     "default": "None",
+     "constraints": [],
+     "doc": "status=error 일 때 common.errors 의 code"
+    }
+   ]
+  },
+  "Split": {
+   "kind": "enum",
+   "group": "데이터",
+   "doc": "",
+   "values": [
+    "train",
+    "dev",
+    "final"
+   ]
+  },
+  "Stage": {
+   "kind": "enum",
+   "group": "데이터",
+   "doc": "",
+   "values": [
+    "dev",
+    "final"
+   ]
+  },
+  "ModelVersion": {
+   "kind": "enum",
+   "group": "생성",
+   "doc": "",
+   "values": [
+    "base",
+    "sft",
+    "dpo",
+    "mock"
+   ]
+  }
+ },
+ "errors": [
+  {
+   "name": "InputTooLongError",
+   "code": "input_too_long",
+   "http": 400,
+   "doc": "입력이 Endpoint 한도(입력+출력 2,048토큰)를 넘는다."
+  },
+  {
+   "name": "DataValidationError",
+   "code": "data_invalid",
+   "http": 500,
+   "doc": "데이터 형식·개수·분할 규칙 위반."
+  },
+  {
+   "name": "ProjectError",
+   "code": "internal",
+   "http": 500,
+   "doc": "모든 팀 예외의 부모. 직접 쓰지 않는다."
+  },
+  {
+   "name": "ModelConfigError",
+   "code": "model_config_missing",
+   "http": 500,
+   "doc": "Endpoint 주소·모델명·토큰 등 설정이 비어 있거나 잘못됨."
+  },
+  {
+   "name": "ModelCallError",
+   "code": "model_failed",
+   "http": 502,
+   "doc": "모델 호출 실패 (인증, 요청 형식, 서버 오류)."
+  },
+  {
+   "name": "OutputInvalidError",
+   "code": "output_invalid",
+   "http": 502,
+   "doc": "모델 답변이 끝나지 않았거나(<think> 남음, 길이 초과) 비었음."
+  },
+  {
+   "name": "RetrievalError",
+   "code": "retrieval_failed",
+   "http": 502,
+   "doc": "검색 실패 (빈 결과는 실패가 아니다)."
+  },
+  {
+   "name": "IndexNotReadyError",
+   "code": "index_not_ready",
+   "http": 503,
+   "doc": "검색할 코퍼스·인덱스가 준비되지 않음."
+  },
+  {
+   "name": "ModelNotReadyError",
+   "code": "model_not_ready",
+   "http": 503,
+   "doc": "Endpoint 가 깨어나는 중이거나(503/429) 팀 모델이 아직 배포되지 않음(409)."
+  },
+  {
+   "name": "ModelTimeoutError",
+   "code": "model_timeout",
+   "http": 504,
+   "doc": "모델 응답 시간 초과."
+  }
+ ],
+ "config": [
+  {
+   "key": "constants.BASE_MODEL_ID",
+   "type": "str",
+   "value": "unsloth/Qwen3-14B-unsloth-bnb-4bit",
+   "constraints": []
+  },
+  {
+   "key": "constants.BASE_MODEL_REVISION",
+   "type": "str",
+   "value": "46105e245750aad3be7fd1d81c21cb03a0e438ed",
+   "constraints": []
+  },
+  {
+   "key": "constants.BASE_MODEL_NAME",
+   "type": "str",
+   "value": "qwen3-14b-base",
+   "constraints": []
+  },
+  {
+   "key": "constants.MAX_TOTAL_TOKENS",
+   "type": "int",
+   "value": 2048,
+   "constraints": []
+  },
+  {
+   "key": "constants.MAX_NEW_TOKENS",
+   "type": "int",
+   "value": 256,
+   "constraints": []
+  },
+  {
+   "key": "constants.MAX_INPUT_TOKENS",
+   "type": "int",
+   "value": 1792,
+   "constraints": []
+  },
+  {
+   "key": "constants.LORA_MAX_R",
+   "type": "int",
+   "value": 16,
+   "constraints": []
+  },
+  {
+   "key": "constants.LORA_TARGET_MODULES",
+   "type": "tuple",
+   "value": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "gate_proj",
+    "up_proj",
+    "down_proj"
+   ],
+   "constraints": []
+  },
+  {
+   "key": "constants.KORAG_REPO",
+   "type": "str",
+   "value": "LDCC/korag",
+   "constraints": []
+  },
+  {
+   "key": "constants.MIN_CRITERIA",
+   "type": "int",
+   "value": 2,
+   "constraints": []
+  },
+  {
+   "key": "constants.MIN_PREFERENCE_PAIRS",
+   "type": "int",
+   "value": 3,
+   "constraints": []
+  },
+  {
+   "key": "constants.MIN_FINAL_JUDGED",
+   "type": "int",
+   "value": 20,
+   "constraints": []
+  },
+  {
+   "key": "constants.HF_ORG",
+   "type": "str",
+   "value": "aicampusLLM",
+   "constraints": []
+  },
+  {
+   "key": "env.MODEL_VERSION",
+   "type": "str",
+   "value": "mock",
+   "constraints": [
+    "mock | base | sft | dpo (app 이 읽음)"
+   ]
+  },
+  {
+   "key": "env.LANGFUSE_ENABLED",
+   "type": "str",
+   "value": "0",
+   "constraints": [
+    "1 | 0 (시연 때 1)"
+   ]
+  },
+  {
+   "key": "env.HF_TOKEN",
+   "type": "str",
+   "value": "(팀 호출 토큰)",
+   "constraints": [
+    "teamNN-call. Endpoint 호출"
+   ]
+  },
+  {
+   "key": "env.BASE_ENDPOINT_URL / BASE_MODEL_NAME",
+   "type": "str",
+   "value": "https://…endpoints.huggingface.cloud / qwen3-14b-base",
+   "constraints": [
+    "튜터 안내"
+   ]
+  },
+  {
+   "key": "env.SFT_ENDPOINT_URL / SFT_MODEL_NAME",
+   "type": "str",
+   "value": "(튜터 배포 회신)",
+   "constraints": [
+    "팀 모델"
+   ]
+  },
+  {
+   "key": "env.LANGFUSE_PUBLIC_KEY / SECRET_KEY / HOST",
+   "type": "str",
+   "value": "(Langfuse 프로젝트)",
+   "constraints": [
+    "교안 LLMOps 와 같은 이름"
+   ]
+  },
+  {
+   "key": "env.ARTIFACTS_DIR",
+   "type": "path",
+   "value": "artifacts",
+   "constraints": [
+    "Colab 에서는 Drive 경로"
+   ]
+  },
+  {
+   "key": "env.HF_UPLOAD_TOKEN",
+   "type": "str",
+   "value": "(Colab 보안 비밀)",
+   "constraints": [
+    "teamNN-upload. 노트북에서만"
+   ]
+  }
+ ],
+ "files": [
+  {
+   "path": "artifacts/processed/ (데이터 담당이 정함)",
+   "producer": "data.prepare()",
+   "consumer": "data 의 load_* 함수",
+   "schema": "Page, QAItem"
+  },
+  {
+   "path": "packages/data/preference_pairs.jsonl",
+   "producer": "데이터 담당 (직접 작성)",
+   "consumer": "data.load_preference_pairs()",
+   "schema": "PreferencePair"
+  },
+  {
+   "path": "packages/data/preference_pairs.example.jsonl",
+   "producer": "목업 (가상 형식 예시)",
+   "consumer": "사람",
+   "schema": "PreferencePair"
+  },
+  {
+   "path": "artifacts/finetune/sft_train.jsonl",
+   "producer": "app.cli build-sft-data",
+   "consumer": "sft_colab.ipynb",
+   "schema": "{id, group_id, messages[3]}"
+  },
+  {
+   "path": "artifacts/finetune/dpo_pairs.jsonl",
+   "producer": "app.cli build-sft-data",
+   "consumer": "dpo_colab.ipynb",
+   "schema": "{id, prompt[2], chosen, rejected, reason}"
+  },
+  {
+   "path": "artifacts/finetune/comparison_item.json",
+   "producer": "app.cli build-sft-data",
+   "consumer": "sft_colab.ipynb",
+   "schema": "{qid, question, messages}"
+  },
+  {
+   "path": "artifacts/finetune/sft_run/comparison-<qid>.json",
+   "producer": "sft_colab.ipynb",
+   "consumer": "새 Colab 복원, check-deliverables",
+   "schema": "{messages, input_ids, base, sft, ...}"
+  },
+  {
+   "path": "artifacts/finetune/submission.json, restore_record.json",
+   "producer": "sft_colab.ipynb",
+   "consumer": "check-deliverables",
+   "schema": "{sha, ...}, {match, ...}"
+  },
+  {
+   "path": "artifacts/eval/final_contexts.jsonl",
+   "producer": "evaluation (처음 한 번)",
+   "consumer": "evaluation (모든 버전)",
+   "schema": "{qid, top_k, passages[]}"
+  },
+  {
+   "path": "artifacts/eval/{stage}_{version}.jsonl",
+   "producer": "evaluation.run",
+   "consumer": "evaluation.make_sheet, compare",
+   "schema": "{qid, status, retrieved_ids, ...}"
+  },
+  {
+   "path": "artifacts/eval/judge_{stage}.csv",
+   "producer": "evaluation.make_sheet → 사람이 Y/N",
+   "consumer": "evaluation.compare, check-deliverables",
+   "schema": "{qid, ..., {version}_{기준}}"
+  }
+ ],
+ "http": [
+  {
+   "method": "GET",
+   "path": "/health",
+   "request": null,
+   "responses": [
+    {
+     "status": "200",
+     "description": "Successful Response",
+     "model": null
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/query",
+   "request": "QueryRequest",
+   "responses": [
+    {
+     "status": "200",
+     "description": "Successful Response",
+     "model": "QueryResponse"
+    },
+    {
+     "status": "400",
+     "description": "입력이 2,048토큰 한도를 넘음 (input_too_long)",
+     "model": "QueryResponse"
+    },
+    {
+     "status": "422",
+     "description": "입력 오류: 빈 질문·500자 초과·모르는 필드 (invalid_input)",
+     "model": "QueryResponse"
+    },
+    {
+     "status": "500",
+     "description": "설정 누락·내부 오류",
+     "model": "QueryResponse"
+    },
+    {
+     "status": "502",
+     "description": "검색·모델 호출 실패, 답변 형식 오류",
+     "model": "QueryResponse"
+    },
+    {
+     "status": "503",
+     "description": "인덱스 미준비·Endpoint 준비 중·팀 모델 미배포",
+     "model": "QueryResponse"
+    },
+    {
+     "status": "504",
+     "description": "모델 응답 시간 초과",
+     "model": "QueryResponse"
+    }
+   ]
+  }
+ ],
+ "examples": {
+  "request": {
+   "question": "미수교국가의 국민에게 상륙허가를 했을 때 출입국관리공무원은 어떻게 해야 하나요?"
+  },
+  "answered": {
+   "request_id": "ac82187d5297",
+   "status": "answered",
+   "answer": "(모델 답변)",
+   "sources": [
+    {
+     "source": "출입국관리법_시행규칙.pdf",
+     "page": 22,
+     "chunk_id": "(검색 청크 id)"
+    }
+   ],
+   "model_version": "sft",
+   "model_name": "(튜터 회신의 모델명)",
+   "latency_ms": 2550.0,
+   "trace_id": "(Langfuse trace id)",
+   "error_code": null
+  },
+  "no_context": {
+   "request_id": "1f0c9a2b7d11",
+   "status": "no_context",
+   "answer": "제공된 문서에서 관련 근거를 찾지 못했습니다. 질문을 더 구체적으로 입력해 주세요.",
+   "sources": [],
+   "model_version": "sft",
+   "model_name": null,
+   "latency_ms": 12.4,
+   "trace_id": "(Langfuse trace id)",
+   "error_code": null
+  },
+  "error": {
+   "request_id": "9b3e5c0d4a22",
+   "status": "error",
+   "answer": "요청을 처리하지 못했습니다.",
+   "sources": [],
+   "model_version": "sft",
+   "model_name": null,
+   "latency_ms": 180004.1,
+   "trace_id": "(Langfuse trace id)",
+   "error_code": "model_timeout"
+  },
+  "health": {
+   "status": "ok",
+   "model_version": "sft",
+   "tracing": true
+  }
+ }
+}
