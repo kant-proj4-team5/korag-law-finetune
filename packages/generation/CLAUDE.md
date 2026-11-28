@@ -13,7 +13,7 @@
 - 줄일 때는 답의 근거가 되는 조항 · 문장을 남긴다. 잘라야 하면 무엇이 빠졌는지 기록한다.
 - 템플릿은 LangChain `PromptTemplate` 또는 `ChatPromptTemplate`. 기본 모델과 학습 모델에 **같은 템플릿 · 같은 생성 설정**을 쓴다.
 - 학습 노트북이 SFT 에 쓴 지시문 · 채팅 형식과 서비스 템플릿이 어긋나지 않는지 확인한다. 다르면 학습 효과가 서비스에서 안 보일 수 있다.
-- Endpoint 주소 · 모델명 · 토큰은 환경변수로 받는다 (`SERVICE_MODEL`, `HF_TOKEN` = teamNN-call 값). 코드에 적지 않는다.
+- Endpoint 주소 · 모델명 · 토큰은 환경변수로 받는다 (`HF_TOKEN` = teamNN-call 값, `BASE_ENDPOINT_URL` · `BASE_MODEL_NAME`, `SFT_ENDPOINT_URL` · `SFT_MODEL_NAME`. 목록 원본은 `.env.example`). 코드에 적지 않는다.
 - 호출 실패(네트워크 · 시간 초과 · 4xx/5xx)와 빈 답을 구분해 돌려준다. 재시도했다면 횟수와 결과를 남긴다.
 - 프롬프트 예시(few-shot)에 최종 평가 문항을 쓰지 않는다.
 
