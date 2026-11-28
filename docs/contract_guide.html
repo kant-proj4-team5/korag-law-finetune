@@ -440,7 +440,7 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
       <p>구현하다 보면 "이 정보도 넘겨야 하는데" 싶은 순간이 옵니다. 그때는 혼자 고치지 말고 아래 순서로 합니다.</p>
       <ol class="rules">
         <li><b>추가만 합니다.</b> 기본값이 있는 새 필드, 새 함수는 기존 코드를 깨지 않습니다. 이름 바꾸기·삭제·타입 바꾸기는 모두의 코드를 깨뜨리므로 팀 합의와 "누가 무엇을 고칠지"가 먼저 필요합니다.</li>
-        <li><b>작은 PR로 따로 올립니다.</b> <code>contract/&lt;내용&gt;</code> 브랜치에서 계약만 바꾸고, 기능 구현은 섞지 않습니다.</li>
+        <li><b>작은 PR로 따로 올립니다.</b> <code>feat/common-&lt;내용&gt;</code> 같은 작업 브랜치에서 계약만 바꾸고, 기능 구현은 섞지 않습니다.</li>
         <li><b>계약 파일을 다시 만듭니다.</b> <code>uv run python scripts/build_contract.py</code> → <code>contracts/contract.json</code>이 바뀝니다. 안 하면 테스트가 실패해서 알려줍니다.</li>
         <li><b>계약 관리자 승인</b>을 받아 <code>dev</code>에 머지되면, 모두 <code>dev</code>를 받아와서 이어서 작업합니다.</li>
       </ol>
