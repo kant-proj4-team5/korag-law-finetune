@@ -15,14 +15,14 @@ KoRAG 법률 문서(법령 PDF)로 Qwen3-14B 를 SFT 하고, 질문만 입력하
 - 서비스: FastAPI + LangChain 검색기(BM25 하나로도 충분, 벡터 DB 는 선택) + PromptTemplate + 튜터가 배포한 Endpoint + Langfuse.
 - 일정: 2026-11-27 시작, 12-07 학습 전후 비교 확정, 12-11 시연 · 발표.
 
-## 레포 구조 (기본안 — 목업 PR 에서 확정한다)
+## 레포 구조
 
 ```
 repo/
 ├─ pyproject.toml · uv.lock   # uv workspace (가상환경은 루트에 하나). uv.lock 도 커밋한다
 ├─ app/                       # 조립만 한다: 모듈을 이어 붙이는 진입점 (FastAPI 앱 생성, CLI)
 ├─ packages/
-│  ├─ common/                 # 인터페이스 · 타입 · 오류만 (구현 금지)
+│  ├─ common/                 # 계약: 타입 · 인터페이스 · 오류 · 수업 상수 · 공통 규칙 검사 (표준 라이브러리 + pydantic 만. 모듈 기능은 넣지 않는다)
 │  ├─ data/                   # 데이터 파이프라인
 │  ├─ retrieval/              # 검색
 │  ├─ generation/             # 답변 생성
@@ -30,7 +30,9 @@ repo/
 │  └─ evaluation/             # 평가
 ├─ notebooks/                 # Colab 학습 · 복원 노트북 (팀 공용)
 ├─ docs/                      # 유즈케이스, 판정 기준, 비교표, 발표 자료 원본 (팀 공용)
-├─ data/                      # 내려받은 원본 · 가공 산출물 (커밋 금지, .gitignore)
+├─ contracts/                 # contract.json — 계약 파일 (scripts/build_contract.py 로 자동 생성, 손으로 고치지 않는다)
+├─ scripts/                   # 계약 파일 · 뷰어 생성 스크립트
+├─ artifacts/                 # 내려받은 원본 · 가공 산출물 · 평가 결과 (커밋 금지, .gitignore). 위치는 ARTIFACTS_DIR 로 바꾼다
 └─ .github/                   # CODEOWNERS, PR 템플릿, workflows, scripts
 ```
 
@@ -118,7 +120,7 @@ PR 은 리뷰어가 코드를 열기 전에 무엇을 왜 바꿨는지 알 수 �
 - `uv` workspace. 루트에서 한 번만 `uv sync` 한다. 모듈 폴더에서 `uv init` 을 하지 않는다. Python 버전은 목업 PR 의 `pyproject.toml` 이 정한다 (튜터 FastAPI 예제는 3.11).
 - Windows · macOS 를 함께 쓴다. 경로는 `pathlib`, 파일은 UTF-8 · LF. 한글 Windows 콘솔에서 출력이 깨지면 `PYTHONUTF8=1`.
 - 설정(토큰 · Endpoint 주소 · 모델명)은 환경변수로 읽는다. 모듈은 `.env` 를 직접 읽지 않고, `app/` 이 시작할 때 읽는다.
-- 서비스 환경변수(튜터 예제 기준): `HF_TOKEN`(teamNN-call 값), `SERVICE_MODEL`(제출 전 `qwen3-14b-base`, 배포 후 튜터 회신 값), Endpoint 주소, `LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` · `LANGFUSE_HOST`.
+- 서비스 환경변수(목록 원본은 `.env.example`): `MODEL_VERSION`(mock · base · sft · dpo), `HF_TOKEN`(teamNN-call 값), `BASE_ENDPOINT_URL` · `BASE_MODEL_NAME`(`qwen3-14b-base`), `SFT_ENDPOINT_URL` · `SFT_MODEL_NAME`(배포 후 튜터 회신 값), `LANGFUSE_ENABLED` · `LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` · `LANGFUSE_HOST`. 최종 평가에서 기본 · 학습 모델을 둘 다 부르므로 Endpoint 주소와 모델명을 두 벌 둔다.
 
 ```powershell
 uv sync
