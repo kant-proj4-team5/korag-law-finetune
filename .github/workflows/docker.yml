@@ -1,0 +1,36 @@
+# Docker 실행 환경(Dockerfile · docker-compose.yml)이 깨지지 않았는지 검사한다. 체크 이름은 docker 이다.
+# 팀원이 로컬에서 하는 것과 같은 명령으로 이미지를 빌드하고, 컨테이너 안에서 테스트를 돌리고, 서버를 띄워 /health 를 확인한다.
+# 필수 체크가 아니다. 필수로 만들려면 저장소 관리자가 브랜치 보호 규칙의 필수 체크에 docker 를 추가한다.
+# 서버를 띄울 때 api 가 Hugging Face Hub 에서 토크나이저를 내려받는다. Hub 장애로 실패하면 다시 실행한다.
+name: docker
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: 이미지 빌드 (uv.lock 과 어긋나거나 COPY 할 파일이 없으면 실패)
+        run: docker compose build
+      - name: 컨테이너 안에서 테스트
+        run: docker compose run --rm -T api pytest
+      - name: 서버를 띄우고 /health 확인
+        run: |
+          docker compose up -d --wait --wait-timeout 180
+          curl --fail --silent --show-error http://localhost:8000/health
+          echo
+      - name: 서버 로그 (실패했을 때만)
+        if: failure()
+        run: docker compose logs --no-color api

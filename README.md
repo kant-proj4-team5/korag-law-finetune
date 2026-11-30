@@ -54,6 +54,26 @@ uv run python -m app.cli check-deliverables          # 발제문 결과물 점�
 uv run python scripts/build_contract.py              # 계약 파일·뷰어 다시 만들기 (계약 변경 PR 에서)
 ```
 
+### Docker 로 실행 (uv · 파이썬 설치 없이 같은 환경)
+
+Docker Desktop 만 있으면 됩니다. 이미지가 `uv.lock` 그대로 설치하고 파이썬 3.11 (Linux) 로 고정돼 있어서 팀원 모두 같은 환경이 됩니다.
+
+```powershell
+copy .env.example .env                 # 처음 한 번 (macOS 는 cp). 없어도 mock 모드로 뜹니다
+docker compose up --build              # http://localhost:8000/docs  (처음엔 이미지를 만드느라 몇 분 걸립니다)
+docker compose up --build --watch      # 위와 같고, 코드를 고치면 컨테이너에 바로 반영합니다
+docker compose run --rm api pytest     # 테스트 (CI 와 같은 환경)
+docker compose run --rm api python -m app.cli check-deliverables   # 그 밖의 명령도 같은 방식으로
+docker compose down                    # 중지
+```
+
+- 산출물은 호스트의 `artifacts/` 에 그대로 남습니다 (컨테이너와 공유).
+- `.env` 를 고치면 `docker compose up -d` 로 다시 띄웁니다. `.env` 값 뒤에는 주석(`#`)을 붙이지 않습니다.
+- 의존성(`pyproject.toml` · `uv.lock`)이 바뀌면 `--build` 로 이미지를 다시 만듭니다 (`--watch` 는 자동으로 합니다).
+- 에디터 자동완성이 필요하면 로컬에서도 `uv sync` 를 해 둡니다. 컨테이너 안 패키지는 에디터가 보지 못합니다.
+- api 는 처음 뜰 때 Hugging Face 에서 토크나이저를 한 번 내려받습니다 (네트워크 필요).
+- PR 을 올리면 `docker` 검사가 이미지 빌드 · 컨테이너 안 테스트 · 서버 기동(`/health`)을 확인합니다. 실패하면 같은 명령(`docker compose build`, `docker compose run --rm api pytest`, `docker compose up`)으로 로컬에서 재현합니다.
+
 ## 발제문 STEP 과 명령
 
 | STEP | 할 일 | 명령 / 위치 | 담당 |
