@@ -5,7 +5,7 @@
 
 검사
   1. 제목: `type(scope): 설명` 또는 `type: 설명` (Conventional Commits). scope 는 선택.
-  2. 브랜치: <작업 접두어>/<이름> → dev, dev → main 만 허용한다.
+  2. 브랜치: 작업 브랜치 → dev, dev → main 만 허용한다. 작업 브랜치 이름은 자유이고, 접두어(feat/ 등)는 권장이다.
   3. 본문: .github/pull_request_template.md 의 필수 항목을 채웠는가
      (변경 요약, 대상 모듈 1개 이상 체크, 계약 영향, 실행한 검사).
 
@@ -18,9 +18,6 @@ import sys
 
 TYPES = ("feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert")
 TITLE_RE = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([a-z0-9][a-z0-9_./-]*\))?!?: \S.*$")
-
-# dev 로 PR 을 올릴 수 있는 작업 브랜치 접두어. 제목 type 과 짝을 맞춘다 (예: feat/retrieval-bm25).
-WORK_BRANCH_PREFIXES = ("feat/", "fix/", "docs/", "refactor/", "test/", "chore/")
 
 REQUIRED_TEXT = ("변경 요약", "계약 영향")  # 내용이 있어야 하는 항목 ("없음"도 내용이다)
 MODULES_SECTION = "대상 모듈"
@@ -43,13 +40,12 @@ def check_title(title: str) -> list[str]:
 
 
 def check_branches(head: str, base: str) -> list[str]:
-    """허용되지 않은 브랜치 조합이면 오류 문장을 돌려준다."""
-    if base == "dev" and any(head.startswith(p) and len(head) > len(p) for p in WORK_BRANCH_PREFIXES):
+    """허용되지 않은 브랜치 조합이면 오류 문장을 돌려준다. 작업 브랜치 이름은 자유이고, main 에는 dev 만 올린다."""
+    if base == "dev" and head not in ("dev", "main"):
         return []
     if base == "main" and head == "dev":
         return []
-    allowed = "·".join(f"{p}*" for p in WORK_BRANCH_PREFIXES)
-    return [f"허용되지 않는 브랜치 조합이다: {head} → {base} (허용: {allowed} → dev, dev → main)"]
+    return [f"허용되지 않는 브랜치 조합이다: {head} → {base} (허용: 작업 브랜치 → dev, dev → main)"]
 
 
 def split_sections(body: str) -> dict[str, str]:
