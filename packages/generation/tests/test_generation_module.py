@@ -3,6 +3,7 @@
 import pytest
 
 from common.constants import MAX_INPUT_TOKENS
+from common.errors import ModelConfigError
 from common.tokens import count_prompt_tokens
 from common.types import Passage
 from generation import create_generator
@@ -22,8 +23,9 @@ def test_assemble_drops_rest_after_first_overflow():
     assert [p.chunk_id for p in ctx.passages] == ["c1"] and ctx.dropped == ["c2", "c3"]
 
 
-def test_non_mock_version_needs_endpoint_implementation():
-    with pytest.raises(NotImplementedError, match="TODO"):
+def test_non_mock_version_without_config_fails_clearly(monkeypatch):
+    monkeypatch.delenv("BASE_ENDPOINT_URL", raising=False)
+    with pytest.raises(ModelConfigError, match="BASE_ENDPOINT_URL"):
         create_generator(len).generate("q", [_p("c1", "본문")], "base")
 
 
