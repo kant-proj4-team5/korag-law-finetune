@@ -69,8 +69,8 @@ repo/
 |---|---|
 | `main` | 제출용. 처음엔 README 만 있다. 직접 push 금지 |
 | `dev` | 통합. 모든 모듈이 여기서 만난다. 직접 push 금지 |
-| `feat/<모듈>-<설명>` | 각자 작업 (예: `feat/retrieval-bm25`). 작게 쪼개 자주 PR, 오래 두지 않는다 |
-| `fix/…` · `docs/…` · `refactor/…` · `test/…` · `chore/…` | 같은 규칙. 접두어는 PR 제목의 type 과 맞춘다 |
+| `feat/<모듈>-<설명>` | 각자 작업 (예: `feat/retrieval-bm25`, 이름 형식은 권장). 작게 쪼개 자주 PR, 오래 두지 않는다 |
+| `fix/…` · `docs/…` · `refactor/…` · `test/…` · `chore/…` | 같은 권장 형식. 접두어는 PR 제목의 type 과 맞춘다 |
 
 | 대상 | 필수 체크 | 승인 | 머지 |
 |---|---|---|---|
@@ -90,7 +90,7 @@ PR 은 리뷰어가 코드를 열기 전에 무엇을 왜 바꿨는지 알 수 �
 - **제목**: Conventional Commits `type(scope): 한국어 설명`. scope 는 모듈 이름(`data` · `retrieval` · `generation` · `service` · `evaluation` · `common` · `app`), 설명은 무엇이 어떻게 바뀌는지 한 문장.
   - type: `feat` 기능 · `fix` 버그 · `docs` 문서 · `refactor` 동작은 같고 구조만 변경 · `test` 테스트 · `chore` 설정 · CI · 기타
   - 예: `feat(retrieval): BM25 검색기를 추가하고 상위 k개 지문에 문서명·페이지를 붙인다`
-- **브랜치**: 제목의 type 과 같은 접두어 (`feat/retrieval-bm25`). 작업 브랜치 → `dev`, `dev` → `main` 만 허용된다.
+- **브랜치**: 제목의 type 과 같은 접두어를 권장한다 (`feat/retrieval-bm25`). 이름은 pr-lint 가 검사하지 않는다. 작업 브랜치 → `dev`, `dev` → `main` 만 허용된다.
 - **본문**: `.github/pull_request_template.md` 항목을 모두 채운다.
 
 | 항목 | 쓰는 법 |
