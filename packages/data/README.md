@@ -11,6 +11,8 @@
 그 밖에 이 패키지 안의 모든 것: 구현 파일, 새 파일, 설정 값, 테스트(`tests/`), 이 문서. 라이브러리 추가는 이 패키지 `pyproject.toml` 에 넣고 `chore/` 작은 PR 로.
 
 ## 할 일
+- [x] 원본 내려받기 · PDF 꺼내기 · 골든데이터셋 변환 · 문서 목록: `src/data/convert_sources_pdfs.py` (사용법은 `src/data/README.md`)
+- [ ] 정제 · 필터 · 문서 단위 분할(train/dev/final) 후 코퍼스 · 문항 저장 (`prepare`)
 - [ ] `src/data/korag.py` 의 `KoRAGDataProvider` 구현 (파일 안 '튜터 데이터 가이드에서 확인할 점' 참고)
 - [ ] `preference_pairs.jsonl` 에 학습 문서 원문으로 선호쌍 3쌍 이상 작성 (형식: `preference_pairs.example.jsonl`, 가상 예시)
 - [ ] 평가 문항(dev·final)을 학습 전에 고정하고, 분할·필터 결과와 버린 문항 이유를 남기기
