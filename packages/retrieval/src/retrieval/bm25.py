@@ -8,12 +8,6 @@
   (metadata.parquet 의 파일 이름에 train · validation 이 들어 있어 평가 문서가 드러난다. 루트 CLAUDE.md 규칙 3).
 - 토큰화: 어절 + 한글 2글자 조각. '가동률'과 '가동률은'이 같은 조각으로 검색된다.
 
-리랭커 (선택, rerank.py)
-- 리랭커를 주면 BM25 점수 상위 CANDIDATES 개(k 가 크면 2k개)를 리랭커 점수 내림차순으로 다시 정렬한다(같은 점수는 BM25 순서).
-  지문 점수는 리랭커 점수다. 아래 조립 규칙은 그대로다. BM25 점수가 0 인 청크는 후보에 넣지 않는다.
-- 근거 없음: 리랭커 점수가 RERANK_MIN_SCORE(-4) 보다 낮은 후보는 버린다. 남는 후보가 없으면 빈 리스트를 돌려준다
-  (서비스는 모델을 부르지 않고 no_context 로 답한다). 리랭커를 끈 BM25 단독에는 이 기준이 없다.
-
 지문 조립 (생성 파트는 지문 순서를 바꾸지 않으므로 묶음과 순서는 여기서 끝낸다)
 - 점수 상위 CANDIDATES 개를 후보로 순위대로 본다. 같은 group(같은 조 · 같은 사례)의 후보 조각은 첫 조각 자리에서
   원문 순서로 한 지문에 합친다. 떨어진 곳에는 '(중략)' 을 넣고, 한 조각만 비면 그 조각을 채운다.
@@ -43,7 +37,6 @@ from common.io import artifacts_dir, read_jsonl
 from common.types import Page, Passage
 
 from .langchain_adapter import LangChainRetriever
-from .rerank import RERANK_MIN_SCORE, Reranker
 
 log = logging.getLogger(__name__)
 
@@ -191,8 +184,6 @@ class BM25Retriever:
         *,
         merge: bool = True,
         budget: int | None = PASSAGE_BUDGET,
-        reranker: Reranker | None = None,
-        rerank_min_score: float | None = RERANK_MIN_SCORE,
     ) -> None:
         chunks: list[Chunk] = []
         for item in corpus:
@@ -221,8 +212,6 @@ class BM25Retriever:
 
         self._merge = merge
         self._budget = budget
-        self._reranker = reranker
-        self._rerank_min_score = rerank_min_score
         # delta=0이면 쿼리 토큰과 겹치지 않는 지문의 점수는 0이다.
         self._index = BM25Plus(tokens, delta=0)
 
@@ -267,15 +256,7 @@ class BM25Retriever:
             (i for i, score in enumerate(scores) if score > 0),
             key=lambda i: (-scores[i], self._chunks[i].passage.chunk_id),
         )[:max(CANDIDATES, 2 * k)]
-        if not ranked:
-            return []  # 근거가 없으면 빈 리스트 (리랭커를 부르지 않는다)
-        if self._reranker is None:
-            candidates = [(self._chunks[i], float(scores[i])) for i in ranked]
-        else:
-            candidates = self._rerank(query, ranked)
-            if not candidates:
-                log.info("근거 없음: 리랭커 점수가 모두 %s 미만 (%r)", self._rerank_min_score, query)
-                return []
+        candidates = [(self._chunks[i], float(scores[i])) for i in ranked]
 
         passages: list[Passage] = []
         used: set[str] = set()
@@ -302,21 +283,6 @@ class BM25Retriever:
                 break
 
         return [p.model_copy(update={"rank": rank}) for rank, p in enumerate(passages, start=1)]
-
-    def _rerank(self, query: str, ranked: list[int]) -> list[tuple[Chunk, float]]:
-        """BM25 후보(순위순 청크 번호)를 리랭커 점수 내림차순으로. 같은 점수는 BM25 순서를 지킨다 (정렬이 안정적이다).
-        리랭커 점수가 rerank_min_score 보다 낮은 후보는 뺀다 (근거 없음 기준)."""
-        chunks = [self._chunks[i] for i in ranked]
-        try:
-            rerank_scores = self._reranker.score(query, [chunk.index_text for chunk in chunks])
-        except Exception as e:  # 모델 실행 실패 (메모리 부족 등)
-            raise RetrievalError(f"리랭커 점수 계산에 실패했습니다: {e}") from e
-        if len(rerank_scores) != len(chunks):
-            raise RetrievalError(f"리랭커 점수 수({len(rerank_scores)})가 후보 수({len(chunks)})와 다릅니다.")
-        order = sorted(range(len(chunks)), key=lambda j: -rerank_scores[j])
-        if self._rerank_min_score is not None:
-            order = [j for j in order if rerank_scores[j] >= self._rerank_min_score]
-        return [(chunks[j], float(rerank_scores[j])) for j in order]
 
     def _group_pieces(self, position: int, candidates: list[tuple[Chunk, float]]) -> list[Chunk]:
         """후보 position 의 묶음에서 지문에 넣을 조각 (원문 순서). 넣는 우선순위는 점수 순 후보 → 회답 → 빈 한 조각이고,
