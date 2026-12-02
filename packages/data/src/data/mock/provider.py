@@ -11,7 +11,7 @@ from . import fixture
 
 class MockDataProvider:
     def __init__(self) -> None:
-        self._pages = [Page(doc_id=d, source=s, page=p, text=t) for d, s, p, t in fixture.PAGES]
+        self._pages = [Page(doc_id=d, source=s, page=p, text=t, **fixture.DOCS[d]) for d, s, p, t in fixture.PAGES]
         self._items = [QAItem(qid=q, split=sp, sources=src, question=qu, answer=a) for q, sp, src, qu, a in fixture.ITEMS]
         validate_split({s: self.load_items(s) for s in ("train", "dev", "final")})
 

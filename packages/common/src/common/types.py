@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -23,6 +24,51 @@ class _Strict(BaseModel):
 # ---------- data → retrieval / evaluation / finetuning ----------
 
 
+class ParquetInfo(_Strict):
+    """이 PDF 를 꺼낸 parquet 의 정보 (출처 추적용). 파일 이름에 train·validation 이 들어 있어 평가 문서가 드러나므로
+    검색 인덱스와 프롬프트에는 쓰지 않는다 (CLAUDE.md 규칙 3)."""
+
+    repo: str = Field(min_length=1)  # 허깅페이스 저장소 (LDCC/korag)
+    file: str = Field(min_length=1)  # 저장소 안의 parquet 경로
+    file_size: int = Field(ge=0)  # parquet 파일 크기 (바이트)
+    file_rows: int = Field(ge=0)  # parquet 의 전체 행 수
+    row_index: int | None = Field(default=None, ge=0)  # 이 PDF 가 들어 있는 행 번호. 모르면 None
+    category: str = Field(min_length=1)  # 분야 (law)
+
+
+class PdfInfo(_Strict):
+    """PDF 파일 안에 적힌 정보. 값이 없으면 빈 문자열이 아니라 None (저작권·라이선스 항목은 PDF 안에 없다)."""
+
+    producer: str | None = None  # PDF 를 만든 프로그램
+    creator: str | None = None  # 원본 문서를 만든 프로그램
+    creation_date: str | None = None  # 생성 시각. ISO 8601 (시간대는 PDF 에 적힌 그대로)
+    mod_date: str | None = None  # 수정 시각. ISO 8601
+
+    @field_validator("producer", "creator", "creation_date", "mod_date")
+    @classmethod
+    def _not_blank(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("값이 없으면 빈 문자열이 아니라 None 이어야 합니다")
+        return v
+
+    @field_validator("creation_date", "mod_date")
+    @classmethod
+    def _iso_8601(cls, v: str | None) -> str | None:
+        if v is not None:
+            try:
+                datetime.fromisoformat(v)
+            except ValueError:
+                raise ValueError(f"ISO 8601 날짜여야 합니다 (예: 2024-06-29T00:27:23+09:00): {v!r}") from None
+        return v
+
+
+class DocMetadata(_Strict):
+    """문서(PDF) 한 개의 출처·파일 정보. 문서 목록(law_doc_manifest.jsonl)의 metadata 와 같은 구조."""
+
+    parquet: ParquetInfo | None = None  # parquet 쪽 정보. 모르면 None
+    pdf: PdfInfo | None = None  # PDF 안의 정보. 모르면 None
+
+
 class Page(_Strict):
     """정제된 PDF 한 페이지 (검색 코퍼스 단위)."""
 
@@ -30,6 +76,8 @@ class Page(_Strict):
     source: str = Field(min_length=1)  # PDF 파일명 (출처 표시용)
     page: int = Field(ge=1)  # 1부터
     text: str  # 정제된 본문
+    doc_type: str | None = Field(default=None, min_length=1)  # 문서 종류 (법률·대통령령·부령·대법원규칙·사례집). 같은 문서의 쪽은 같은 값, 모르면 None
+    metadata: DocMetadata | None = None  # 문서 정보 (문서 목록의 metadata 와 같은 구조). 같은 문서의 쪽은 같은 값, 모르면 None
 
 
 class QAItem(_Strict):
@@ -82,6 +130,8 @@ class Passage(_Strict):
     text: str  # 지문 본문
     score: float | None = None  # 검색 점수 (지정 원문은 None)
     rank: int | None = None  # 1부터, 점수 내림차순
+    doc_type: str | None = Field(default=None, min_length=1)  # 문서 종류 (Page 에서 그대로 옮김)
+    metadata: DocMetadata | None = None  # 문서 정보 (Page 에서 그대로 옮김)
 
 
 # ---------- generation → service / evaluation ----------

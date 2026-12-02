@@ -130,7 +130,7 @@ td.mono { font-family: var(--font-mono); font-size: 12.5px; white-space: nowrap;
       <div>
         <h3>내가 만들어 넘겨야 하는 것 (<code>DataProvider</code>)</h3>
         <div class="fn"><span class="sig">prepare() → dict</span><span>다운로드 → PDF 추출 → 정제 → 문서 단위 분할 → 파일 저장까지 한 번에. 몇 개를 만들고 몇 개를 버렸는지 요약을 돌려줍니다.</span></div>
-        <div class="fn"><span class="sig">load_corpus() → list[Page]</span><span>검색할 페이지 전체. <b>질문과 정답은 넣지 않습니다.</b> 비어 있으면 <code>IndexNotReadyError</code>.</span></div>
+        <div class="fn"><span class="sig">load_corpus() → list[Page]</span><span>검색할 페이지 전체. <b>질문과 정답은 넣지 않습니다.</b> 문서 정보(<code>doc_type</code>·<code>metadata</code>)는 채워도 됩니다(같은 문서의 쪽은 같은 값). 비어 있으면 <code>IndexNotReadyError</code>.</span></div>
         <div class="fn"><span class="sig">load_items(split) → list[QAItem]</span><span><code>train</code> / <code>dev</code> / <code>final</code> 문항.</span></div>
         <div class="fn"><span class="sig">load_eval_items(stage) → list[QAItem]</span><span>평가에 쓸 <b>고정</b> 문항 (<code>dev</code>: 학습 전후 비교, <code>final</code>: 최종 평가). 언제 불러도 같은 목록, 같은 순서여야 합니다.</span></div>
         <div class="fn"><span class="sig">gold_passages(item) → list[Passage]</span><span>그 문항의 근거 페이지 원문. 개발 비교와 SFT 학습 입력에 씁니다.</span></div>
@@ -396,10 +396,11 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
       <div class="scroll"><table>
         <thead><tr><th>형식</th><th>뭔가요</th><th>누가 만들고 → 누가 쓰나</th></tr></thead>
         <tbody>
-          <tr><td class="mono">Page</td><td>정제된 PDF 한 페이지 (문서 id, 파일명, 쪽, 본문)</td><td>데이터 → 검색</td></tr>
+          <tr><td class="mono">Page</td><td>정제된 PDF 한 페이지 (문서 id, 파일명, 쪽, 본문, 문서 종류·문서 정보)</td><td>데이터 → 검색</td></tr>
           <tr><td class="mono">QAItem</td><td>문항 한 건 (질문, 근거 <code>sources</code>(문서 id·파일명·쪽 목록), 정답, split). <b>정답은 모델 입력 금지</b></td><td>데이터 → 평가 · 파인튜닝</td></tr>
           <tr><td class="mono">PreferencePair</td><td>선호쌍 (질문, 좋은 답, 나쁜 답, 이유, 근거 문장)</td><td>데이터 → 파인튜닝</td></tr>
-          <tr><td class="mono">Passage</td><td>모델에 줄 지문 한 건 (지문 id, 출처, 본문, 점수, 순위)</td><td>검색 · 데이터 → 생성</td></tr>
+          <tr><td class="mono">Passage</td><td>모델에 줄 지문 한 건 (지문 id, 출처, 본문, 점수, 순위, 문서 종류·문서 정보)</td><td>검색 · 데이터 → 생성</td></tr>
+          <tr><td class="mono">DocMetadata</td><td>문서(PDF) 한 개의 출처·파일 정보 (parquet 출처, PDF 안의 정보). <code>Page</code>·<code>Passage</code> 의 <code>metadata</code>. <b>parquet 정보는 검색 인덱스·프롬프트에 쓰지 않습니다</b></td><td>데이터 → 검색 → 생성 · 서비스</td></tr>
           <tr><td class="mono">GenerationResult</td><td>답변 + 실제로 넣은 지문 + 뺀·자른 지문 + 실제 입력 + 입력 토큰 수</td><td>생성 → 서비스 · 평가</td></tr>
           <tr><td class="mono">QueryRequest</td><td>사용자 질문 (1~500자)</td><td>사용자 → 서비스</td></tr>
           <tr><td class="mono">QueryResponse</td><td>답변, 상태(answered / no_context / error), 출처, 모델 버전, 처리 시간, trace id, 오류 코드</td><td>서비스 → 사용자</td></tr>
@@ -416,6 +417,20 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
                "pages": [22]}],
   "question": "미수교국가의 국민에게 상륙허가를 했을 때 …",
   "answer": "(참고 답변. 모델 입력 금지)"
+}</pre></div>
+      <div class="panel stack"><h3>예: 문서 정보 (doc_type · metadata)</h3>
+<pre>{
+  "doc_type": "부령",
+  "metadata": {
+    "parquet": {"repo": "LDCC/korag",
+                "file": "sources/train-00008-of-00009.parquet",
+                "file_size": 42691243, "file_rows": 181,
+                "row_index": 101, "category": "law"},
+    "pdf": {"producer": "iText 2.1.7 by 1T3XT",
+            "creator": null,
+            "creation_date": "2024-06-29T01:31:31+09:00",
+            "mod_date": "2024-06-29T01:31:31+09:00"}
+  }
 }</pre></div>
       <div class="panel stack"><h3>예: Passage</h3>
 <pre>{

@@ -6,7 +6,7 @@ from common.checks import validate_preference_pairs, validate_split
 from common.errors import DataValidationError
 from common.io import read_jsonl
 from common.tokens import render_qwen3_prompt
-from common.types import Page, PreferencePair, QAItem, QueryRequest
+from common.types import Page, Passage, PreferencePair, QAItem, QueryRequest
 
 
 def _item(qid, split="train", doc="d", extra=()):
@@ -86,6 +86,54 @@ def test_qaitem_has_no_old_source_fields():
     """계약 변경: doc_id·source·pages 는 sources 로 바뀌었다 (옛 필드는 받지 않는다)."""
     with pytest.raises(ValueError):
         QAItem(qid="1", split="train", doc_id="d", source="s.pdf", pages=[1], question="Q?", answer="A")
+
+
+# 문서 목록(law_doc_manifest.jsonl)의 실제 두 줄에서 doc_type·metadata 만 옮긴 것 (사례집: creator 있음 / 부령: creator 없음)
+MANIFEST_DOCS = [
+    {"doc_type": "사례집", "metadata": {
+        "parquet": {"repo": "LDCC/korag", "file": "sources/train-00008-of-00009.parquet", "file_size": 42691243,
+                    "file_rows": 181, "row_index": 97, "category": "law"},
+        "pdf": {"producer": "Acrobat Distiller 10.1.16 (Windows)", "creator": "PScript5.dll Version 5.2.2",
+                "creation_date": "2023-12-20T15:20:05+09:00", "mod_date": "2023-12-20T15:20:05+09:00"}}},
+    {"doc_type": "부령", "metadata": {
+        "parquet": {"repo": "LDCC/korag", "file": "sources/train-00008-of-00009.parquet", "file_size": 42691243,
+                    "file_rows": 181, "row_index": 101, "category": "law"},
+        "pdf": {"producer": "iText 2.1.7 by 1T3XT", "creator": None,
+                "creation_date": "2024-06-29T01:31:31+09:00", "mod_date": "2024-06-29T01:31:31+09:00"}}},
+]
+
+
+@pytest.mark.parametrize("doc", MANIFEST_DOCS)
+def test_page_and_passage_accept_manifest_doc_info(doc):
+    """문서 목록의 doc_type·metadata 를 그대로 넘겨도 받고, dict 로 내렸다 올려도 같다 (LangChain Document.metadata 경로)."""
+    page = Page(doc_id="d", source="s.pdf", page=1, text="t", **doc)
+    assert page.doc_type == doc["doc_type"] and page.metadata.pdf.creator == doc["metadata"]["pdf"]["creator"]
+    assert Page(**page.model_dump()) == page
+    passage = Passage(chunk_id="c", doc_id="d", source="s.pdf", page=1, text="t", **doc)
+    assert Passage(text="t", **passage.model_dump(exclude={"text"})) == passage
+
+
+def test_doc_info_is_optional():
+    assert Page(doc_id="d", source="s.pdf", page=1, text="t").metadata is None
+    passage = Passage(chunk_id="c", doc_id="d", source="s.pdf", page=1, text="t")
+    assert passage.doc_type is None and passage.metadata is None
+
+
+_PARQUET = {"repo": "LDCC/korag", "file": "f", "file_size": 1, "file_rows": 1, "row_index": 0, "category": "law"}
+
+
+@pytest.mark.parametrize("kw", [
+    {"doc_type": ""},  # 빈 문자열 대신 None
+    {"metadata": {"pdf": {"producer": ""}}},  # 값이 없으면 None
+    {"metadata": {"pdf": {"creation_date": "2024/06/29"}}},  # ISO 8601 이 아니다
+    {"metadata": {"pdf": {"modified": "2024-06-29T00:27:23+09:00"}}},  # 모르는 키
+    {"metadata": {"title": "x"}},  # 모르는 키
+    {"metadata": {"parquet": _PARQUET | {"file_size": -1}}},  # 크기는 0 이상
+    {"metadata": {"parquet": {k: v for k, v in _PARQUET.items() if k != "category"}}},  # 필수 키 빠짐
+])
+def test_page_rejects_bad_doc_info(kw):
+    with pytest.raises(ValueError):
+        Page(doc_id="d", source="s.pdf", page=1, text="t", **kw)
 
 
 def test_qwen3_prompt_shape():

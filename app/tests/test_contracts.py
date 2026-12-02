@@ -39,6 +39,9 @@ def _check_data_contract(dp):
     assert isinstance(dp, DataProvider)
     corpus = dp.load_corpus()
     assert corpus and all(isinstance(p, Page) for p in corpus)
+    docs = {}
+    for p in corpus:  # 문서 정보는 문서마다 하나: 같은 문서의 쪽은 같은 doc_type·metadata
+        assert docs.setdefault(p.doc_id, (p.doc_type, p.metadata)) == (p.doc_type, p.metadata), f"{p.source} 의 쪽마다 문서 정보가 다릅니다"
     items = {s: dp.load_items(s) for s in ("train", "dev", "final")}
     assert all(items.values()) and all(isinstance(i, QAItem) and i.split == s for s, its in items.items() for i in its)
     validate_split(items)

@@ -16,6 +16,22 @@ PAGES = [
      "제2조(정산) 출장 여비는 복귀 후 5일 이내에 영수증을 첨부하여 정산한다."),
 ]
 
+def _doc(doc_type: str, row_index: int, date: str) -> dict:
+    return {"doc_type": doc_type,
+            "metadata": {"parquet": {"repo": "mock/korag", "file": "sources/mock-00000-of-00001.parquet", "file_size": 1000,
+                                     "file_rows": 4, "row_index": row_index, "category": "law"},
+                         "pdf": {"producer": "mock", "creator": None, "creation_date": date, "mod_date": date}}}
+
+
+# 문서별 정보 (가상). 형식은 문서 목록(law_doc_manifest.jsonl)의 doc_type·metadata 와 같다. 실제 값이 아니다.
+# doc-trip 은 문서 정보 중 metadata 가 없는 경우(None)를 보려고 일부러 비웠다.
+DOCS = {
+    "doc-equip": _doc("부령", 0, "2024-01-01T09:00:00+09:00"),
+    "doc-fund": _doc("대통령령", 1, "2024-02-01T09:00:00+09:00"),
+    "doc-night": _doc("법률", 2, "2024-03-01T09:00:00+09:00"),
+    "doc-trip": {"doc_type": "대법원규칙", "metadata": None},
+}
+
 # (qid, split, sources, question, answer). sources 는 QAItem.sources 와 같은 형식: [{doc_id, doc, pages}]
 ITEMS = [
     ("m-tr-1", "train", [{"doc_id": "doc-equip", "doc": "가상_장비반출규정.pdf", "pages": [1]}],
