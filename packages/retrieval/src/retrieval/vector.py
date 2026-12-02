@@ -5,6 +5,8 @@
   payload 는 chunk_id · text_sha1 · doc_id · source · page 뿐이다. metadata.parquet 은 넣지 않는다 (PR #19 계약, 규칙 3).
 - 동기화: 시작할 때 컬렉션의 (chunk_id, text_sha1) 이 지금 청크와 모두 같으면 그대로 쓰고, 하나라도 다르면 다시 만든다.
   chunk_id 는 청킹을 다시 돌리면 다른 본문을 가리킬 수 있어서 본문 해시까지 비교한다.
+- 검색은 정확 검색(exact)이다. Qdrant 서버의 기본 근사 검색(HNSW)은 2026-12-03 dev 154문항 중 48문항에서 상위 10개가
+  로컬(정확 검색)과 달랐다. 청크가 1만 2천 개 정도라 정확 검색도 질문당 16ms(근사 14ms)였다.
 - 벡터 후보만으로는 순서를 정하지 않는다. 리랭커가 BM25 후보와 함께 점수를 매긴다 (bm25.py).
 torch · sentence-transformers · qdrant-client 는 hybrid 모드에서만 불러온다.
 """
@@ -145,9 +147,12 @@ class QdrantVectorIndex:
             raise IndexNotReadyError(f"Qdrant 컬렉션을 준비하지 못했습니다: {type(e).__name__}: {e}") from e
 
     def search(self, query: str, limit: int) -> list[str]:
+        from qdrant_client import models
+
         try:
             vec = self._embedder.encode([query])[0]
-            points = self._client.query_points(self._collection, query=vec, limit=limit, with_payload=["chunk_id"]).points
+            points = self._client.query_points(self._collection, query=vec, limit=limit, with_payload=["chunk_id"],
+                                               search_params=models.SearchParams(exact=True)).points
         except Exception as e:
             raise RetrievalError(f"벡터 검색에 실패했습니다: {type(e).__name__}: {e}") from e
         return [p.payload["chunk_id"] for p in points]

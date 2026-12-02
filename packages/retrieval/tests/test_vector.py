@@ -111,6 +111,10 @@ class FakeClient:
     def upsert(self, name, points):
         self.points.extend(points)
 
+    def query_points(self, name, query, limit, with_payload, search_params=None):
+        self.search_params = search_params
+        return types.SimpleNamespace(points=self.points[:limit])
+
 
 class FakeEmbedder:
     def __init__(self):
@@ -127,6 +131,7 @@ def fake_qdrant_models():
     models.VectorParams = lambda size, distance: {"size": size, "distance": distance}
     models.Distance = types.SimpleNamespace(COSINE="Cosine")
     models.PointStruct = lambda id, vector, payload: types.SimpleNamespace(id=id, vector=vector, payload=payload)
+    models.SearchParams = lambda exact: {"exact": exact}
     package = types.ModuleType("qdrant_client")
     package.models = models
     return package
@@ -167,3 +172,13 @@ def test_hybrid_without_packages_is_index_not_ready(monkeypatch):
     monkeypatch.setitem(sys.modules, "qdrant_client", None)
     with pytest.raises(IndexNotReadyError):
         create_retriever([Page(doc_id="a", source="a.pdf", page=1, text="보증금 반환")])
+
+
+def test_qdrant_search_is_exact(monkeypatch):
+    """서버의 기본 근사 검색(HNSW)은 로컬 정확 검색과 후보가 달라서 정확 검색을 쓴다."""
+    monkeypatch.setitem(sys.modules, "qdrant_client", fake_qdrant_models())
+    client = FakeClient()
+    index = QdrantVectorIndex(client, FakeEmbedder())
+    index.sync([("d_a#0001", "보증금", {}), ("d_b#0002", "반환", {})])
+    assert index.search("보증금", 1) == ["d_a#0001"]
+    assert client.search_params == {"exact": True}
