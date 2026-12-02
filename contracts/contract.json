@@ -419,7 +419,7 @@
   "QAItem": {
    "kind": "model",
    "group": "데이터",
-   "doc": "질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.",
+   "doc": "질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.\n\n근거는 sources 목록이다 (골든데이터셋의 sources 와 같은 형식). 문서가 여러 개일 수 있고 문서마다 쪽이 여러 개일 수 있다.",
    "extra": "forbid",
    "fields": [
     {
@@ -441,34 +441,14 @@
      "doc": "문서 단위 분할"
     },
     {
-     "name": "doc_id",
-     "type": "str",
+     "name": "sources",
+     "type": "list[dict]",
      "required": true,
      "default": null,
      "constraints": [
       "최소 길이 1"
      ],
-     "doc": "출처 문서 id"
-    },
-    {
-     "name": "source",
-     "type": "str",
-     "required": true,
-     "default": null,
-     "constraints": [
-      "최소 길이 1"
-     ],
-     "doc": "출처 PDF 파일명"
-    },
-    {
-     "name": "pages",
-     "type": "list[int]",
-     "required": true,
-     "default": null,
-     "constraints": [
-      "최소 길이 1"
-     ],
-     "doc": "근거 페이지 (1부터)"
+     "doc": "근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]"
     },
     {
      "name": "question",

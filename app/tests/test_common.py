@@ -9,8 +9,10 @@ from common.tokens import render_qwen3_prompt
 from common.types import Page, PreferencePair, QAItem, QueryRequest
 
 
-def _item(qid, split="train", doc="d"):
-    return QAItem(qid=qid, split=split, doc_id=doc, source="s.pdf", pages=[1], question="Q?", answer="A")
+def _item(qid, split="train", doc="d", extra=()):
+    """근거 문서가 doc(+ extra)인 문항. 문서마다 1쪽."""
+    sources = [{"doc_id": d, "doc": "s.pdf", "pages": [1]} for d in (doc, *extra)]
+    return QAItem(qid=qid, split=split, sources=sources, question="Q?", answer="A")
 
 
 PAGES = [Page(doc_id="d", source="s.pdf", page=1, text="①기한은 3월\n이내로 한다.")]
@@ -45,6 +47,45 @@ def test_split_rejects_same_doc_in_two_splits():
 def test_split_rejects_duplicate_qid():
     with pytest.raises(DataValidationError, match="qid"):
         validate_split({"train": [_item("1", doc="a")], "dev": [_item("1", "dev", doc="b")]})
+
+
+def test_split_counts_every_source_document():
+    """문항이 문서 여러 개를 근거로 삼으면, 그중 어느 문서든 다른 split 과 겹치면 안 된다."""
+    with pytest.raises(DataValidationError, match="같은 문서"):
+        validate_split({"train": [_item("1", doc="a", extra=("b",))], "final": [_item("2", "final", doc="b")]})
+    validate_split({"train": [_item("1", doc="a", extra=("b",))], "final": [_item("2", "final", doc="c")]})  # 안 겹치면 통과
+
+
+def test_pairs_evidence_may_come_from_second_source():
+    pages = PAGES + [Page(doc_id="e", source="e.pdf", page=1, text="제2조 반납은 7일 이내로 한다.")]
+    items = [_item(q, extra=("e",)) for q in "123"]
+    validate_preference_pairs([_pair(q, evidence="반납은 7일 이내로 한다.") for q in "123"], items, pages)
+
+
+def test_pairs_need_every_source_page_in_corpus():
+    items = [_item(q, extra=("없는문서",)) for q in "123"]  # 둘째 근거 문서가 코퍼스에 없다
+    with pytest.raises(DataValidationError, match="원문을 찾을 수 없습니다"):
+        validate_preference_pairs([_pair("1"), _pair("2"), _pair("3")], items, PAGES)
+
+
+@pytest.mark.parametrize("sources", [
+    [],  # 근거가 없다
+    [{"doc_id": "d", "doc": "s.pdf"}],  # pages 가 없다
+    [{"doc_id": "d", "doc": "s.pdf", "pages": []}],  # 쪽 목록이 비었다
+    [{"doc_id": "d", "doc": "s.pdf", "pages": [0]}],  # 쪽은 1부터
+    [{"doc_id": "d", "doc": "s.pdf", "pages": ["1"]}],  # 쪽은 정수
+    [{"doc_id": "", "doc": "s.pdf", "pages": [1]}],  # 빈 doc_id
+    [{"doc_id": "d", "doc": "s.pdf", "pages": [1], "page": 1}],  # 모르는 키
+])
+def test_qaitem_rejects_bad_sources(sources):
+    with pytest.raises(ValueError):  # pydantic ValidationError 도 ValueError 이다
+        QAItem(qid="1", split="train", sources=sources, question="Q?", answer="A")
+
+
+def test_qaitem_has_no_old_source_fields():
+    """계약 변경: doc_id·source·pages 는 sources 로 바뀌었다 (옛 필드는 받지 않는다)."""
+    with pytest.raises(ValueError):
+        QAItem(qid="1", split="train", doc_id="d", source="s.pdf", pages=[1], question="Q?", answer="A")
 
 
 def test_qwen3_prompt_shape():

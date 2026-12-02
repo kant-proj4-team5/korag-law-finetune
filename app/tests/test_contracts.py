@@ -48,7 +48,7 @@ def _check_data_contract(dp):
         assert {i.qid for i in ev} <= {i.qid for i in items[stage]}
     gold = dp.gold_passages(items["dev"][0])
     assert gold and all(isinstance(p, Passage) and p.text for p in gold)
-    assert [p.page for p in gold] == items["dev"][0].pages
+    assert [p.page for p in gold] == [pg for sc in items["dev"][0].sources for pg in sc["pages"]]
     dp.load_preference_pairs()  # 내부에서 common.checks.validate_preference_pairs 를 통과해야 한다
 
 

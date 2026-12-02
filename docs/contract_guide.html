@@ -397,7 +397,7 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
         <thead><tr><th>형식</th><th>뭔가요</th><th>누가 만들고 → 누가 쓰나</th></tr></thead>
         <tbody>
           <tr><td class="mono">Page</td><td>정제된 PDF 한 페이지 (문서 id, 파일명, 쪽, 본문)</td><td>데이터 → 검색</td></tr>
-          <tr><td class="mono">QAItem</td><td>문항 한 건 (질문, 근거 쪽, 정답, split). <b>정답은 모델 입력 금지</b></td><td>데이터 → 평가 · 파인튜닝</td></tr>
+          <tr><td class="mono">QAItem</td><td>문항 한 건 (질문, 근거 <code>sources</code>(문서 id·파일명·쪽 목록), 정답, split). <b>정답은 모델 입력 금지</b></td><td>데이터 → 평가 · 파인튜닝</td></tr>
           <tr><td class="mono">PreferencePair</td><td>선호쌍 (질문, 좋은 답, 나쁜 답, 이유, 근거 문장)</td><td>데이터 → 파인튜닝</td></tr>
           <tr><td class="mono">Passage</td><td>모델에 줄 지문 한 건 (지문 id, 출처, 본문, 점수, 순위)</td><td>검색 · 데이터 → 생성</td></tr>
           <tr><td class="mono">GenerationResult</td><td>답변 + 실제로 넣은 지문 + 뺀·자른 지문 + 실제 입력 + 입력 토큰 수</td><td>생성 → 서비스 · 평가</td></tr>
@@ -407,6 +407,16 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
       </table></div>
     </div>
     <div class="grid2">
+      <div class="panel stack"><h3>예: QAItem</h3>
+<pre>{
+  "qid": "4570",
+  "split": "train",
+  "sources": [{"doc_id": "59532f8b",
+               "doc": "출입국관리법_시행규칙.pdf",
+               "pages": [22]}],
+  "question": "미수교국가의 국민에게 상륙허가를 했을 때 …",
+  "answer": "(참고 답변. 모델 입력 금지)"
+}</pre></div>
       <div class="panel stack"><h3>예: Passage</h3>
 <pre>{
   "chunk_id": "59532f8b-p22-c0",

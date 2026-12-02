@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .constants import MAX_INPUT_TOKENS
 
@@ -33,15 +33,29 @@ class Page(_Strict):
 
 
 class QAItem(_Strict):
-    """질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다."""
+    """질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.
+
+    근거는 sources 목록이다 (골든데이터셋의 sources 와 같은 형식). 문서가 여러 개일 수 있고 문서마다 쪽이 여러 개일 수 있다.
+    """
 
     qid: str = Field(min_length=1)  # 문항 id (전체에서 유일)
     split: Split  # 문서 단위 분할
-    doc_id: str = Field(min_length=1)  # 출처 문서 id
-    source: str = Field(min_length=1)  # 출처 PDF 파일명
-    pages: list[int] = Field(min_length=1)  # 근거 페이지 (1부터)
+    sources: list[dict] = Field(min_length=1)  # 근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]
     question: str = Field(min_length=1)  # 질문
     answer: str = Field(min_length=1)  # 참고 답변 (모델 입력 금지)
+
+    @field_validator("sources")
+    @classmethod
+    def _check_sources(cls, v: list[dict]) -> list[dict]:
+        for s in v:
+            if set(s) != {"doc_id", "doc", "pages"}:
+                raise ValueError(f"sources 항목은 doc_id, doc, pages 키만 가져야 합니다: {sorted(map(str, s))}")
+            if not all(isinstance(s[k], str) and s[k] for k in ("doc_id", "doc")):
+                raise ValueError(f"sources 의 doc_id 와 doc 은 빈 문자열이 아니어야 합니다: {s}")
+            pages = s["pages"]
+            if not (isinstance(pages, list) and pages and all(type(p) is int and p >= 1 for p in pages)):
+                raise ValueError(f"sources 의 pages 는 1 이상 정수 목록(비어 있지 않음)이어야 합니다: {pages!r}")
+        return v
 
 
 class PreferencePair(_Strict):
