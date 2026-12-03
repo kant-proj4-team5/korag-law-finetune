@@ -56,6 +56,24 @@ def test_split_counts_every_source_document():
     validate_split({"train": [_item("1", doc="a", extra=("b",))], "final": [_item("2", "final", doc="c")]})  # 안 겹치면 통과
 
 
+def test_group_id_is_doc_id_when_one_source():
+    """근거 문서가 하나뿐이면 group_id 는 예전과 같이 그 doc_id 다 (sft_train.jsonl 형식 유지)."""
+    from app.cli import _group_ids
+
+    assert _group_ids([_item("1", doc="b"), _item("2", doc="a"), _item("3", doc="b")]) == {"1": "b", "2": "a", "3": "b"}
+
+
+def test_group_id_joins_items_sharing_any_source():
+    """[A,B] 문항과 [B] 문항은 같은 그룹. 문서가 이어지면(X-Y, W-Z) 묶이고, 안 겹치면 다른 그룹."""
+    from app.cli import _group_ids
+
+    items = [_item("X", doc="d_a", extra=("d_b",)), _item("Y", doc="d_b"), _item("Z", doc="d_c"),
+             _item("W", doc="d_d", extra=("d_c",)), _item("V", doc="d_e")]
+    want = {"X": "d_a", "Y": "d_a", "Z": "d_c", "W": "d_c", "V": "d_e"}
+    assert _group_ids(items) == want
+    assert _group_ids(items[::-1]) == want  # 입력 순서와 무관
+
+
 def test_pairs_evidence_may_come_from_second_source():
     pages = PAGES + [Page(doc_id="e", source="e.pdf", page=1, text="제2조 반납은 7일 이내로 한다.")]
     items = [_item(q, extra=("e",)) for q in "123"]
