@@ -31,7 +31,7 @@ class Reranker(Protocol):
 
 
 class CrossEncoderReranker:
-    """sentence-transformers CrossEncoder. GPU 가 있으면 fp16 으로, 없으면 CPU 로 돈다."""
+    """sentence-transformers CrossEncoder. GPU 가 있으면 fp16 으로, 없으면 CPU float32 로 돈다."""
 
     def __init__(
         self,
@@ -51,7 +51,8 @@ class CrossEncoderReranker:
             ) from e
 
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        model_kwargs = {"torch_dtype": torch.float16} if device.startswith("cuda") else None
+        # CPU 는 float32 로 정한다. 정하지 않으면 transformers 5 가 모델 config 의 dtype 을 따른다
+        model_kwargs = {"torch_dtype": torch.float16 if device.startswith("cuda") else torch.float32}
         try:
             self._model = CrossEncoder(
                 model, revision=revision, device=device, max_length=max_length, model_kwargs=model_kwargs
