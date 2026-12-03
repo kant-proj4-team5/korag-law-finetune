@@ -2,9 +2,12 @@
 
 - 임베딩: nlpai-lab/KURE-v3 로 색인 본문(검색 머리말 + 관계법령 설명 + 본문)을 벡터로 바꾼다. 문서 정보(metadata)는 넣지 않는다.
 - 저장: Qdrant. QDRANT_URL 이 있으면 그 서버(QDRANT_API_KEY), 없으면 ARTIFACTS_DIR/retrieval/qdrant 로컬 폴더.
-  payload 는 chunk_id · text_sha1 · doc_id · source · page 뿐이다. metadata.parquet 은 넣지 않는다 (PR #19 계약, 규칙 3).
-- 동기화: 시작할 때 컬렉션의 (chunk_id, text_sha1) 이 지금 청크와 모두 같으면 그대로 쓰고, 하나라도 다르면 다시 만든다.
-  chunk_id 는 청킹을 다시 돌리면 다른 본문을 가리킬 수 있어서 본문 해시까지 비교한다.
+  payload 는 chunk_id · text_sha1 · payload_sha1 · doc_id · source · page · text 와 청크 파일의 필드(PAYLOAD_FIELDS)다.
+  split · metadata(parquet) · doc_type 은 넣지 않는다 (FORBIDDEN_PAYLOAD). split 과 parquet 파일 이름은 평가 문서를 드러내고
+  (PR #19 계약, 규칙 3), 청크 파일의 doc_type 은 데이터 파트 매니페스트 값과 달라서다. 검색은 payload 중 chunk_id 만 읽는다.
+- 동기화: 시작할 때 컬렉션의 (chunk_id, text_sha1) 이 지금 청크와 모두 같으면 벡터를 그대로 쓰고, 하나라도 다르면 다시 만든다.
+  chunk_id 는 청킹을 다시 돌리면 다른 본문을 가리킬 수 있어서 본문 해시까지 비교한다. 벡터는 같고 payload 만 다르면
+  (payload_sha1 비교) 그 점의 payload 만 바꾼다 (다시 임베딩하지 않는다).
 - 검색은 정확 검색(exact)이다. Qdrant 서버의 기본 근사 검색(HNSW)은 2026-12-03 dev 154문항 중 48문항에서 상위 10개가
   로컬(정확 검색)과 달랐다. 청크가 1만 2천 개 정도라 정확 검색도 질문당 16ms(근사 14ms)였다.
 - 벡터 후보만으로는 순서를 정하지 않는다. 리랭커가 BM25 후보와 함께 점수를 매긴다 (bm25.py).
@@ -14,6 +17,7 @@ torch · sentence-transformers · qdrant-client 는 hybrid 모드에서만 불�
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 from collections.abc import Sequence
@@ -33,6 +37,15 @@ VECTOR_K = 10  # BM25 후보 20개에 더할 벡터 후보 수 (2026-12-03 비�
 COLLECTION = "korag_law_chunks"
 URL_ENV, API_KEY_ENV = "QDRANT_URL", "QDRANT_API_KEY"
 UPSERT_BATCH = 256
+# 청크 파일(chunking.py)에서 payload 로 옮기는 필드. 대시보드에서 내용을 보려고 넣는다 (검색에는 쓰지 않는다)
+PAYLOAD_FIELDS = ("doc", "kind", "group", "art_no", "art_title", "case_ids", "case_title", "dup_of", "description",
+                  "search_heading", "page_start", "page_end", "pages", "n_lines", "n_tokens", "n_chars", "n_tokens_indexed",
+                  "has_image")
+FORBIDDEN_PAYLOAD = ("split", "metadata", "doc_type")
+
+
+def payload_sha1(payload: dict) -> str:
+    return text_sha1(json.dumps(payload, ensure_ascii=False, sort_keys=True))
 
 
 class Embedder(Protocol):
@@ -111,25 +124,39 @@ class QdrantVectorIndex:
     def from_env(cls, path: Path | None = None) -> QdrantVectorIndex:
         return cls(qdrant_client(path), SentenceTransformerEmbedder())
 
-    def _stored(self) -> dict[str, str]:
+    def _stored(self) -> dict[str, tuple[Any, str, str | None]]:
+        """저장된 점: chunk_id → (점 id, text_sha1, payload_sha1). payload_sha1 이 없던 예전 컬렉션은 None."""
         if not self._client.collection_exists(self._collection):
             return {}
-        stored: dict[str, str] = {}
+        stored: dict[str, tuple[Any, str, str | None]] = {}
         offset = None
         while True:
             points, offset = self._client.scroll(self._collection, limit=2048, offset=offset,
-                                                 with_payload=["chunk_id", "text_sha1"], with_vectors=False)
-            stored.update({p.payload["chunk_id"]: p.payload["text_sha1"] for p in points})
+                                                 with_payload=["chunk_id", "text_sha1", "payload_sha1"], with_vectors=False)
+            stored.update({p.payload["chunk_id"]: (p.id, p.payload["text_sha1"], p.payload.get("payload_sha1")) for p in points})
             if offset is None:
                 return stored
 
     def sync(self, items: Sequence[tuple[str, str, dict]]) -> None:
         from qdrant_client import models
 
+        for chunk_id, _, payload in items:
+            bad = [key for key in FORBIDDEN_PAYLOAD if key in payload]
+            if bad:
+                raise ValueError(f"벡터 DB payload 에 넣지 않는 필드가 있습니다: {bad} ({chunk_id})")
         want = {chunk_id: text_sha1(text) for chunk_id, text, _ in items}
+        full = {chunk_id: {"chunk_id": chunk_id, "text_sha1": want[chunk_id], **payload} for chunk_id, _, payload in items}
+        for p in full.values():
+            p["payload_sha1"] = payload_sha1(p)
         try:
-            if self._stored() == want:
-                log.info("Qdrant 컬렉션 %s 그대로 씀 (%d개)", self._collection, len(want))
+            stored = self._stored()
+            if {chunk_id: s[1] for chunk_id, s in stored.items()} == want:
+                stale = [(s[0], full[chunk_id]) for chunk_id, s in stored.items() if s[2] != full[chunk_id]["payload_sha1"]]
+                for start in range(0, len(stale), UPSERT_BATCH):
+                    self._client.batch_update_points(self._collection, update_operations=[
+                        models.OverwritePayloadOperation(overwrite_payload=models.SetPayload(payload=payload, points=[point_id]))
+                        for point_id, payload in stale[start:start + UPSERT_BATCH]])
+                log.info("Qdrant 컬렉션 %s 벡터 그대로 씀 (%d개, payload 바꿈 %d개)", self._collection, len(want), len(stale))
                 return
             log.info("Qdrant 컬렉션 %s 을 다시 만든다 (%d개)", self._collection, len(want))
             vecs = self._embedder.encode([text for _, text, _ in items])
@@ -139,7 +166,7 @@ class QdrantVectorIndex:
                 size=len(vecs[0]), distance=models.Distance.COSINE))
             for start in range(0, len(items), UPSERT_BATCH):
                 self._client.upsert(self._collection, points=[
-                    models.PointStruct(id=i, vector=vecs[i], payload={"chunk_id": items[i][0], "text_sha1": want[items[i][0]], **items[i][2]})
+                    models.PointStruct(id=i, vector=vecs[i], payload=full[items[i][0]])
                     for i in range(start, min(start + UPSERT_BATCH, len(items)))])
         except IndexNotReadyError:
             raise

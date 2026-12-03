@@ -36,7 +36,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from unicodedata import normalize
 
@@ -48,7 +48,7 @@ from common.types import Page, Passage
 
 from .langchain_adapter import LangChainRetriever
 from .rerank import RERANK_MIN_SCORE, Reranker
-from .vector import VECTOR_K, VectorIndex
+from .vector import PAYLOAD_FIELDS, VECTOR_K, VectorIndex
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +92,7 @@ class Chunk:
     order: int | None = None  # 문서 안 순번
     head: str = ""  # 합칠 때 둘째 조각부터 지우는 머리말 ('제5조(제목) ', '[안건 23-0013 이유]')
     n_tokens: int | None = None  # text 의 토큰 수 (청크 파일 값)
+    fields: dict = field(default_factory=dict)  # 벡터 DB payload 로 옮길 청크 파일 필드 (PAYLOAD_FIELDS 만)
 
 
 def page_passages(page: Page) -> Iterator[Passage]:
@@ -158,6 +159,7 @@ def row_chunk(row: dict, page: Page | None = None) -> Chunk:
         order=int(order[1]) if order else None,
         head=head,
         n_tokens=row.get("n_tokens"),
+        fields={key: row[key] for key in PAYLOAD_FIELDS if row.get(key) is not None},
     )
 
 
@@ -236,10 +238,12 @@ class BM25Retriever:
         self._vector = vector
         self._vector_k = vector_k
         if vector is not None:
-            # 벡터에 넣는 것은 색인 본문과 출처뿐이다. 문서 정보(metadata)는 넣지 않는다 (PR #19 계약, 규칙 3).
+            # 임베딩 본문은 색인 본문이다. payload 는 출처 · 본문 · 청크 파일 필드이고, 문서 정보(doc_type · metadata)와
+            # split 은 넣지 않는다 (PR #19 계약, 규칙 3. vector.py 가 한 번 더 막는다).
             vector.sync([
                 (c.passage.chunk_id, c.index_text,
-                 {"doc_id": c.passage.doc_id, "source": c.passage.source, "page": c.passage.page})
+                 {"doc_id": c.passage.doc_id, "source": c.passage.source, "page": c.passage.page,
+                  "text": c.passage.text, **c.fields})
                 for c in self._chunks
             ])
         # delta=0이면 쿼리 토큰과 겹치지 않는 지문의 점수는 0이다.

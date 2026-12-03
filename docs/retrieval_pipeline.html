@@ -1,0 +1,102 @@
+<title>하이브리드 검색 노선도</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: 팀원에게 보여 줄 쉬운 설명
+   IDEA 도서관에서 질문에 맞는 페이지를 찾아 주는 다섯 단계. 장 수가 20 → 30 → 3 으로 줄어든다
+   PICTURE 단계마다 큰 장 수와 종이 더미 그림이 한 줄씩 내려가는 깔때기
+   COLOUR 흰 바탕, 검정, 단계 색: 빨강 단어 · 파랑 뜻 · 노랑 읽기 · 회색 버리기 · 초록 넘기기
+   TYPE Noto Sans KR 900 제목 + Noto Sans KR 본문
+   LAYOUT 제목 + 한 줄 요약 → 다섯 단계 행(왼쪽 장 수 그림, 오른쪽 설명) → 결과 한 줄 → 기술 이름 표 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#eef1f4);--soft:light-dark(#5b6470,#a3acb7);--rule:light-dark(#e3e6ea,#262c34);--panel:light-dark(#f6f7f9,#151a21);--paper:light-dark(#ffffff,#1d232b);--red:#e6261f;--blue:light-dark(#0a5cff,#4d8bff);--amber:#e09e00;--green:#00a05a;--grey:light-dark(#9aa2ab,#5d6670)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:break-word}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1040px;margin:0 auto}
+h1{font-weight:900;font-size:clamp(30px,4.2vw,46px);line-height:1.15;letter-spacing:-.02em;margin:0 0 12px}
+.sum{font-size:clamp(18px,2vw,21px);font-weight:500;margin:0;padding:14px 18px;background:var(--panel);border-radius:10px;border:1px solid var(--rule)}
+.sum b{font-weight:900}
+.steps{margin-top:28px;display:grid;gap:0}
+.step{display:grid;grid-template-columns:210px minmax(0,1fr);gap:20px 32px;padding:22px 0;border-top:1px solid var(--rule);align-items:center}
+.step:last-child{border-bottom:1px solid var(--rule)}
+.pile{position:relative;height:96px}
+.pile svg{width:100%;height:100%;display:block}
+.count{font-size:clamp(30px,3.4vw,40px);font-weight:900;letter-spacing:-.02em;line-height:1;white-space:nowrap;color:var(--c)}
+.tag{display:inline-block;font-size:14px;font-weight:700;color:var(--c);margin-bottom:2px}
+.step h2{margin:0 0 6px;font-size:clamp(21px,2.3vw,25px);font-weight:900;letter-spacing:-.02em;line-height:1.3}
+.step p{margin:0;max-width:62ch}
+.step .why{margin-top:6px;font-size:15px;color:var(--soft)}
+.result{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:28px}
+.result div{padding:16px 18px;border-radius:10px;border:1px solid var(--rule)}
+.result b{display:block;font-size:clamp(30px,3.6vw,42px);font-weight:900;letter-spacing:-.02em;line-height:1.1}
+.result span{font-size:15px;color:var(--soft)}
+.result .best{border:2px solid var(--green)}
+.result .best b{color:var(--green)}
+h3{font-size:20px;font-weight:900;margin:36px 0 10px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:13px;color:var(--soft);border-bottom:2px solid var(--ink)}
+code{font-size:.9em;background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.note{font-size:14px;color:var(--soft);margin-top:10px}
+@media(max-width:700px){.step{grid-template-columns:minmax(0,1fr);gap:10px}.pile{height:80px;max-width:280px}.result{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+
+<section class="band"><div class="wrap">
+  <h1>질문 하나에 근거 3장을 찾는 다섯 단계</h1>
+  <p class="sum">단어로 <b>20장</b>, 뜻으로 <b>10장</b>을 모으고 → 꼼꼼히 읽어 순위를 매기고 → 관련 없는 건 버린 뒤 → <b>3장</b>을 Qwen 에게 준다.</p>
+
+  <div class="steps" id="steps"></div>
+
+  <div class="result">
+    <div><b>87.0%</b><span>1단계만 했을 때 (지금 기본값), 정답 근거를 찾은 질문</span></div>
+    <div class="best"><b>95.5%</b><span>다섯 단계를 다 했을 때, 정답 근거를 찾은 질문</span></div>
+  </div>
+  <p class="note">개발용 질문 154개 기준 (평가 문항은 쓰지 않음). 전체 2,324개로는 89.2% → 93.4%. 질문 하나에 0.4초.</p>
+
+  <h3>단계별 실제 이름</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>단계</th><th>쓰는 것</th><th>한 줄 설명</th></tr></thead>
+    <tbody>
+      <tr><td>1 단어로 찾기</td><td>BM25</td><td>질문 단어가 많이 겹치는 청크 20개</td></tr>
+      <tr><td>2 뜻으로 찾기</td><td>KURE-v3 + Qdrant</td><td>뜻이 가까운 청크 10개 (1단계에 없는 것만). 청크 12,592개의 뜻을 Qdrant 에 미리 저장</td></tr>
+      <tr><td>3 꼼꼼히 읽기</td><td>KURE-Reranker-nano (리랭커)</td><td>질문과 청크를 같이 읽고 점수</td></tr>
+      <tr><td>4 버리기</td><td>점수 기준 -4</td><td>전부 버려지면 "근거 없음", 모델을 부르지 않음</td></tr>
+      <tr><td>5 넘기기</td><td>지문 조립 (1,200토큰 안)</td><td>같은 조문 조각은 합쳐 3장으로</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">켜는 법: 환경변수 <code>RETRIEVAL_MODE=hybrid</code> (기본 <code>bm25</code> 는 1단계와 5단계만).</p>
+</div></section>
+
+<script>
+{
+const steps = [
+  {c:'var(--red)', n:'20장', tag:'1단계', title:'단어로 찾기', text:'질문에 나온 단어가 많이 들어 있는 페이지를 20장 뽑습니다. 책 뒤 "찾아보기"를 쓰는 것과 비슷합니다.', why:'정확하지만, 같은 뜻을 다른 말로 쓴 페이지는 놓칩니다.', pile:[20,'var(--red)']},
+  {c:'var(--blue)', n:'+10장', tag:'2단계', title:'뜻으로 찾기', text:'단어는 달라도 뜻이 비슷한 페이지를 10장 더 뽑습니다. "돈을 돌려받는"을 물어도 "보증금 반환" 페이지를 찾아옵니다.', why:'Qdrant 는 페이지마다 뜻을 숫자로 바꿔 미리 넣어 둔 창고입니다.', pile:[20,'var(--red)',10,'var(--blue)']},
+  {c:'var(--amber)', n:'30장 → 순위', tag:'3단계', title:'꼼꼼히 읽고 순위 매기기', text:'모은 30장을 질문과 한 장씩 같이 읽고 점수를 매겨 다시 줄 세웁니다.', why:'1 · 2단계는 빨리 많이 모으는 일, 3단계는 천천히 제대로 고르는 일입니다.', pile:[30,'var(--amber)']},
+  {c:'var(--grey)', n:'낮으면 버림', tag:'4단계', title:'관련 없으면 버리기', text:'점수가 너무 낮은 페이지는 버립니다. 다 버려지면 "근거가 없다"고 답하고 모델을 부르지 않습니다.', why:'엉뚱한 질문에 지어낸 답을 하지 않게 막는 장치입니다.', pile:[12,'var(--amber)',18,'var(--grey)']},
+  {c:'var(--green)', n:'3장', tag:'5단계', title:'3장으로 정리해서 넘기기', text:'점수 높은 순서로 3장을 고르고, 같은 조문 조각은 한 장으로 합칩니다. 그걸 Qwen 에게 주면 답을 씁니다.', why:'모델 입력 한도 안에 들도록 3장 합계를 1,200토큰 안으로 맞춥니다.', pile:[3,'var(--green)']}
+];
+// 종이 더미: 장 수만큼 작은 종이를 겹쳐 그린다 (버린 종이는 기울어진 회색)
+const pile = spec => {
+  let out = '', i = 0;
+  for (let k = 0; k < spec.length; k += 2) {
+    for (let j = 0; j < spec[k]; j++, i++) {
+      const gone = spec[k+1] === 'var(--grey)';
+      const x = 6 + i * 6.2, y = gone ? 40 + (j % 3) * 6 : 18;
+      const r = gone ? (j % 2 ? 18 : -14) : 0;
+      out += `<rect x="${x}" y="${y}" width="34" height="46" rx="3" fill="var(--paper)" stroke="${spec[k+1]}" stroke-width="2.5" transform="rotate(${r} ${x+17} ${y+23})"/>`;
+    }
+  }
+  return `<svg viewBox="0 0 240 100" preserveAspectRatio="xMinYMid meet" aria-hidden="true">${out}</svg>`;
+};
+const esc = s => s.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+document.getElementById('steps').innerHTML = steps.map(s => `
+  <div class="step" style="--c:${s.c}">
+    <div><div class="pile">${pile(s.pile)}</div><div class="count">${esc(s.n)}</div></div>
+    <div><span class="tag">${s.tag}</span><h2>${esc(s.title)}</h2><p>${esc(s.text)}</p><p class="why">${esc(s.why)}</p></div>
+  </div>`).join('');
+}
+</script>

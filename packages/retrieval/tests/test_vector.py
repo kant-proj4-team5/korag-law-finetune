@@ -1,5 +1,6 @@
 """벡터 후보(hybrid) 테스트. 가짜 벡터 색인 · 가짜 리랭커를 써서 torch · Qdrant 없이 돈다 (CI 에는 둘 다 없다)."""
 
+import json
 import sys
 import types
 
@@ -9,7 +10,7 @@ from common.errors import IndexNotReadyError, RetrievalError
 from common.types import Page
 from retrieval import MODE_ENV, create_retriever, retrieval_mode
 from retrieval.bm25 import BM25Retriever, row_chunk
-from retrieval.vector import QdrantVectorIndex, text_sha1
+from retrieval.vector import FORBIDDEN_PAYLOAD, QdrantVectorIndex, payload_sha1, text_sha1
 
 
 def row(order, text, doc, **extra):
@@ -76,31 +77,54 @@ def test_unknown_vector_chunk_is_retrieval_error():
         r.retrieve("보증금 반환", 3)
 
 
-def test_vector_sync_gets_index_text_and_source_only():
+def test_vector_sync_gets_chunk_fields_but_never_split_or_metadata():
     metadata = {"parquet": {"repo": "LDCC/korag", "file": "sources/validation-00000-of-00001.parquet", "file_size": 1,
                             "file_rows": 1, "row_index": None, "category": "law"},
                 "pdf": {"producer": "프로듀서X", "creation_date": "2024-06-29T00:27:23+09:00"}}
     page = Page(doc_id="d_a", source="d_a.pdf", page=1, text="보증금", doc_type="법률", metadata=metadata)
+    # 청크 파일 행에는 split · doc_type 도 있다 (chunking.py). payload 로 옮기지 않아야 한다
+    full_row = row(1, "보증금 반환 기한", "d_a", split="val", doc_type="사례집", page_end=2, pages=[1, 2], case_ids=None)
     vector = FakeVector([])
-    BM25Retriever(chunks([ROWS[0]], page), reranker=KeywordReranker("x"), vector=vector)
+    BM25Retriever(chunks([full_row], page), reranker=KeywordReranker("x"), vector=vector)
     [(chunk_id, text, payload)] = vector.synced
     assert chunk_id == "d_a#0001"
-    assert payload == {"doc_id": "d_a", "source": "d_a.pdf", "page": 1}
-    # 문서 정보(metadata)는 벡터 본문 · payload 어디에도 넣지 않는다 (PR #19 계약, 규칙 3)
-    assert "validation" not in text and "프로듀서X" not in text and "법률" not in text
+    assert payload == {"doc_id": "d_a", "source": "d_a.pdf", "page": 1, "text": "보증금 반환 기한", "doc": "d_a.pdf",
+                       "kind": "hang", "group": "d_a|제1조|1", "art_no": "제1조", "art_title": "제목", "search_heading": "d_a 제1조",
+                       "page_start": 1, "page_end": 2, "pages": [1, 2], "n_tokens": 50}
+    # split · 문서 정보(doc_type · metadata)는 벡터 본문 · payload 어디에도 넣지 않는다 (PR #19 계약, 규칙 3)
+    dumped = json.dumps(payload, ensure_ascii=False) + text
+    for leak in ("split", "val", "validation", "parquet", "프로듀서X", "법률", "사례집", "doc_type", "metadata"):
+        assert leak not in dumped, leak
+
+
+@pytest.mark.parametrize("key", FORBIDDEN_PAYLOAD)
+def test_qdrant_sync_rejects_split_and_metadata(monkeypatch, key):
+    monkeypatch.setitem(sys.modules, "qdrant_client", fake_qdrant_models())
+    client, embedder = FakeClient(), FakeEmbedder()
+    with pytest.raises(ValueError):
+        QdrantVectorIndex(client, embedder).sync([("d_a#0001", "보증금", {"doc_id": "d_a", key: "val"})])
+    assert client.points is None and embedder.encoded == 0  # 아무것도 올리지 않는다
 
 
 class FakeClient:
     """qdrant_client.QdrantClient 의 쓰는 부분만 흉내 낸다."""
 
     def __init__(self):
-        self.points, self.created = None, 0
+        self.points, self.created, self.overwritten = None, 0, 0
 
     def collection_exists(self, name):
         return self.points is not None
 
     def scroll(self, name, limit, offset, with_payload, with_vectors):
-        return [type("P", (), {"payload": p.payload}) for p in self.points], None
+        return [types.SimpleNamespace(id=p.id, payload={k: p.payload[k] for k in with_payload if k in p.payload})
+                for p in self.points], None
+
+    def batch_update_points(self, name, update_operations):
+        by_id = {p.id: p for p in self.points}
+        for op in update_operations:
+            for point_id in op["points"]:
+                by_id[point_id].payload = dict(op["payload"])
+                self.overwritten += 1
 
     def delete_collection(self, name):
         self.points = None
@@ -132,6 +156,8 @@ def fake_qdrant_models():
     models.Distance = types.SimpleNamespace(COSINE="Cosine")
     models.PointStruct = lambda id, vector, payload: types.SimpleNamespace(id=id, vector=vector, payload=payload)
     models.SearchParams = lambda exact: {"exact": exact}
+    models.SetPayload = lambda payload, points: {"payload": payload, "points": points}
+    models.OverwritePayloadOperation = lambda overwrite_payload: overwrite_payload
     package = types.ModuleType("qdrant_client")
     package.models = models
     return package
@@ -144,11 +170,37 @@ def test_qdrant_sync_reuses_same_collection_and_rebuilds_on_change(monkeypatch):
     items = [("d_a#0001", "보증금", {"doc_id": "d_a"}), ("d_b#0002", "반환", {"doc_id": "d_b"})]
     index.sync(items)
     assert client.created == 1 and embedder.encoded == 2
-    assert client.points[0].payload == {"chunk_id": "d_a#0001", "text_sha1": text_sha1("보증금"), "doc_id": "d_a"}
+    first = {"chunk_id": "d_a#0001", "text_sha1": text_sha1("보증금"), "doc_id": "d_a"}
+    assert client.points[0].payload == {**first, "payload_sha1": payload_sha1(first)}
     index.sync(items)  # 같으면 다시 만들지 않는다
-    assert client.created == 1 and embedder.encoded == 2
+    assert client.created == 1 and embedder.encoded == 2 and client.overwritten == 0
     index.sync([("d_a#0001", "보증금 바뀜", {"doc_id": "d_a"}), items[1]])  # 본문이 바뀌면 다시 만든다
     assert client.created == 2 and embedder.encoded == 4
+
+
+def test_qdrant_sync_updates_payload_only_without_reembedding(monkeypatch):
+    monkeypatch.setitem(sys.modules, "qdrant_client", fake_qdrant_models())
+    client, embedder = FakeClient(), FakeEmbedder()
+    index = QdrantVectorIndex(client, embedder)
+    index.sync([("d_a#0001", "보증금", {"doc_id": "d_a", "old": 1}), ("d_b#0002", "반환", {"doc_id": "d_b"})])
+    vectors = [p.vector for p in client.points]
+    # 본문은 같고 payload 만 바뀜: 벡터는 그대로, 바뀐 점의 payload 만 통째로 바꾼다 (예전 필드는 남지 않는다)
+    index.sync([("d_a#0001", "보증금", {"doc_id": "d_a", "text": "보증금"}), ("d_b#0002", "반환", {"doc_id": "d_b"})])
+    assert client.created == 1 and embedder.encoded == 2 and client.overwritten == 1
+    assert [p.vector for p in client.points] == vectors
+    payload = client.points[0].payload
+    assert payload["text"] == "보증금" and "old" not in payload
+    assert payload["payload_sha1"] == payload_sha1({k: v for k, v in payload.items() if k != "payload_sha1"})
+
+
+def test_qdrant_sync_fills_payload_of_old_collection(monkeypatch):
+    """payload_sha1 이 없던 예전 컬렉션(벡터는 같음)도 다시 임베딩하지 않고 payload 만 채운다."""
+    monkeypatch.setitem(sys.modules, "qdrant_client", fake_qdrant_models())
+    client, embedder = FakeClient(), FakeEmbedder()
+    client.points = [types.SimpleNamespace(id=0, vector=[1.0, 0.0], payload={"chunk_id": "d_a#0001", "text_sha1": text_sha1("보증금")})]
+    QdrantVectorIndex(client, embedder).sync([("d_a#0001", "보증금", {"doc_id": "d_a", "text": "보증금"})])
+    assert embedder.encoded == 0 and client.created == 0 and client.overwritten == 1
+    assert client.points[0].payload["text"] == "보증금"
 
 
 def test_mode_default_is_bm25_without_torch_or_qdrant(monkeypatch):

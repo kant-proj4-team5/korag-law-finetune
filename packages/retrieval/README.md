@@ -26,7 +26,10 @@
 - 리랭커를 쓰는 모드는 리랭커 점수 -4 미만 후보를 버리고, 남는 것이 없으면 빈 리스트(근거 없음)를 돌려준다.
 - 토큰화(BM25): 어절 + 한글 2글자 조각 (`가동률` 과 `가동률은` 이 같은 조각으로 검색된다).
 - Qdrant: `QDRANT_URL`(+ `QDRANT_API_KEY`)이 있으면 그 서버, 없으면 `ARTIFACTS_DIR/retrieval/qdrant` 로컬 폴더. 컬렉션 `korag_law_chunks`.
-  payload 는 `chunk_id · text_sha1 · doc_id · source · page` 뿐이다 (`metadata.parquet` 은 넣지 않는다).
+  payload 는 출처(`chunk_id · doc_id · source · page`) · 본문 `text` · 청크 파일 필드(`vector.PAYLOAD_FIELDS`)다.
+  `split` · `metadata`(parquet) · `doc_type` 은 넣지 않는다. 검색은 `chunk_id` 만 읽는다.
+  본문은 같고 payload 만 바뀌면 다시 임베딩하지 않고 payload 만 바꾼다.
+  `.env` 가 hybrid 면 테스트는 `RETRIEVAL_MODE=bm25` 를 셸에서 주고 돌린다 (목업 코퍼스로 컬렉션을 덮어쓰지 않게).
 - 색인은 커밋하지 않는다. 다시 만드는 법:
   1. 청크: `packages/retrieval/CLAUDE.md` 의 chunking.py 명령으로 `artifacts/retrieval/chunks_*.jsonl` 을 만든다.
   2. BM25: 서비스가 시작할 때 메모리에 만든다 (파일 없음).

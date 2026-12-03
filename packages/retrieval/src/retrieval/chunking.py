@@ -744,6 +744,8 @@ class ChunkWriter:
             "n_tokens_indexed": indexed_tokens,
             "has_image": any(page in self.images for page in pages),
         })
+        # 모든 청크가 같은 칸을 갖게 한다(나중에 설명을 채울 자리). 관계법령처럼 값이 있으면 그대로 둔다.
+        self.rows[-1].setdefault("description", "")
         self.emitted.extend(lines)
 
     def add_plain(self, kind: str, lines: list[Line], heading: str) -> None:
@@ -1296,6 +1298,7 @@ def ocr_chunks(document, page_number, image_index, region, lines, heading, layou
                 "n_tokens_indexed": indexed_tokens(text), "has_image": True,
                 "image_index": image_index, "image_bbox": [round(value, 2) for value in region],
                 "ocr_layout": layout, "ocr_unread_cells": unread_cells, "ocr_needs_review": True,
+                "description": "",
             })
     return rows
 
