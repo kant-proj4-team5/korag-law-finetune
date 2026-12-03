@@ -118,7 +118,7 @@ ENV = [
     ("HF_TOKEN", "(팀 호출 토큰)", "str", "teamNN-call. Endpoint 호출"),
     ("BASE_ENDPOINT_URL / BASE_MODEL_NAME", "https://…endpoints.huggingface.cloud / qwen3-14b-base", "str", "튜터 안내"),
     ("SFT_ENDPOINT_URL / SFT_MODEL_NAME", "(튜터 배포 회신)", "str", "팀 모델"),
-    ("LANGFUSE_PUBLIC_KEY / SECRET_KEY / HOST", "(Langfuse 프로젝트)", "str", "교안 LLMOps 와 같은 이름"),
+    ("LANGFUSE_PUBLIC_KEY / SECRET_KEY / BASE_URL", "(Langfuse 프로젝트)", "str", "Langfuse SDK v4 이름 (예전 LANGFUSE_HOST 는 deprecated)"),
     ("ARTIFACTS_DIR", "artifacts", "path", "Colab 에서는 Drive 경로"),
     ("HF_UPLOAD_TOKEN", "(Colab 보안 비밀)", "str", "teamNN-upload. 노트북에서만"),
 ]
