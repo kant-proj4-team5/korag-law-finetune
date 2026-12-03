@@ -5,12 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from common.constants import MAX_INPUT_TOKENS, MAX_TOTAL_TOKENS
 from common.interfaces import QAService
 from common.types import QueryRequest, QueryResponse
 
 _ERRORS = {
     422: {"model": QueryResponse, "description": "입력 오류: 빈 질문·500자 초과·모르는 필드 (invalid_input)"},
-    400: {"model": QueryResponse, "description": "입력이 2,048토큰 한도를 넘음 (input_too_long)"},
+    400: {"model": QueryResponse, "description": f"입력이 {MAX_INPUT_TOKENS:,}토큰 한도(입력+출력 {MAX_TOTAL_TOKENS:,})를 넘음 (input_too_long)"},
     500: {"model": QueryResponse, "description": "설정 누락·내부 오류"},
     502: {"model": QueryResponse, "description": "검색·모델 호출 실패, 답변 형식 오류"},
     503: {"model": QueryResponse, "description": "인덱스 미준비·Endpoint 준비 중·팀 모델 미배포"},
