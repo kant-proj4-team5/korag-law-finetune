@@ -90,7 +90,7 @@ docker compose down                    # 중지
 | 항목 | 값 |
 |---|---|
 | 기본 모델 | `unsloth/Qwen3-14B-unsloth-bnb-4bit` @ `46105e245750aad3be7fd1d81c21cb03a0e438ed` |
-| Endpoint 한도 | 입력+출력 2,048토큰, 출력 256 → 입력 최대 1,792 |
+| 토큰 한도 | 입력+출력 3,072토큰, 출력 512 → 입력 최대 2,560 (튜터 Endpoint 최대 4,096 안에서 팀이 정함, 2026-12-03. 원본 `common.constants`) |
 | LoRA | r ≤ 16 (넘기려면 튜터 확인) |
 | 제출 | `aicampusLLM/teamNN` 개인 브랜치 → 40자리 SHA → 새 Colab 복원 → 튜터 배포 요청 |
 | 토큰 | `teamNN-call` → `.env` 의 `HF_TOKEN` / `teamNN-upload` → Colab 보안 비밀 `HF_UPLOAD_TOKEN` |

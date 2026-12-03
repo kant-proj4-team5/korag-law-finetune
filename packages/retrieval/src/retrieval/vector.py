@@ -69,7 +69,7 @@ def text_sha1(text: str) -> str:
 
 
 class SentenceTransformerEmbedder:
-    """sentence-transformers 임베딩 모델. GPU 가 있으면 fp16, 없으면 CPU."""
+    """sentence-transformers 임베딩 모델. GPU 가 있으면 fp16, 없으면 CPU float32."""
 
     def __init__(self, model: str = EMBED_MODEL, revision: str | None = EMBED_REVISION, *, device: str | None = None,
                  max_length: int = EMBED_MAX_LENGTH, batch_size: int = EMBED_BATCH_SIZE) -> None:
@@ -79,7 +79,9 @@ class SentenceTransformerEmbedder:
         except ImportError as e:
             raise IndexNotReadyError(f"벡터 검색에 필요한 torch · sentence-transformers 가 설치되어 있지 않습니다: {e}") from e
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        model_kwargs = {"torch_dtype": torch.float16} if device.startswith("cuda") else None
+        # CPU 는 float32 로 정한다. 정하지 않으면 transformers 5 가 모델 config 의 dtype(KURE-v3 는 bfloat16)을 따라
+        # CPU 에서 bfloat16 으로 돌았다 (2026-12-03 확인)
+        model_kwargs = {"torch_dtype": torch.float16 if device.startswith("cuda") else torch.float32}
         try:
             self._model = SentenceTransformer(model, revision=revision, device=device, model_kwargs=model_kwargs)
         except OSError as e:

@@ -107,7 +107,7 @@ PR 은 리뷰어가 코드를 열기 전에 무엇을 왜 바꿨는지 알 수 �
 
 ## 데이터와 평가에서 지킬 것
 
-- 입력 한도: 총 2,048토큰 중 답변 256토큰 → **지시문 + 질문 + 지문 ≤ 1,792토큰** (Qwen3-14B 토크나이저로 센다). 넘으면 근거 문장을 남기고 지문을 다시 구성한다.
+- 입력 한도: 총 3,072토큰 중 답변 512토큰 → **지시문 + 질문 + 지문 ≤ 2,560토큰** (Qwen3-14B 토크나이저로 센다). 튜터 Endpoint 최대 길이 4,096 안에서 팀이 정한 값이고(2026-12-03, 2,048 · 256 에서 올림) 테스트 결과에 따라 바뀔 수 있다. 값의 원본은 `common.constants`. 넘으면 근거 문장을 남기고 지문을 다시 구성한다.
 - KoRAG `pages` 는 1쪽부터 센다. 0부터 세는 라이브러리에서는 1을 뺀다 (22쪽 = 인덱스 21).
 - 같은 PDF 가 여러 번 들어 있다. 파일명(앞뒤 공백 · 줄바꿈 정리)으로 중복을 지운다.
 - 쏠림: 학습의 63% 가 「2023 상반기 법령해석사례집」, 평가 후보 245개 중 178개가 「자본시장과 금융투자업에 관한 법률」. 문서당 상한을 둔다.
@@ -120,7 +120,7 @@ PR 은 리뷰어가 코드를 열기 전에 무엇을 왜 바꿨는지 알 수 �
 - `uv` workspace. 루트에서 한 번만 `uv sync` 한다. 모듈 폴더에서 `uv init` 을 하지 않는다. Python 버전은 목업 PR 의 `pyproject.toml` 이 정한다 (튜터 FastAPI 예제는 3.11).
 - Windows · macOS 를 함께 쓴다. 경로는 `pathlib`, 파일은 UTF-8 · LF. 한글 Windows 콘솔에서 출력이 깨지면 `PYTHONUTF8=1`.
 - 설정(토큰 · Endpoint 주소 · 모델명)은 환경변수로 읽는다. 모듈은 `.env` 를 직접 읽지 않고, `app/` 이 시작할 때 읽는다.
-- 서비스 환경변수(목록 원본은 `.env.example`): `MODEL_VERSION`(mock · base · sft · dpo), `HF_TOKEN`(teamNN-call 값), `BASE_ENDPOINT_URL` · `BASE_MODEL_NAME`(`qwen3-14b-base`), `SFT_ENDPOINT_URL` · `SFT_MODEL_NAME`(배포 후 튜터 회신 값), `LANGFUSE_ENABLED` · `LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` · `LANGFUSE_HOST`. 최종 평가에서 기본 · 학습 모델을 둘 다 부르므로 Endpoint 주소와 모델명을 두 벌 둔다.
+- 서비스 환경변수(목록 원본은 `.env.example`): `MODEL_VERSION`(mock · base · sft · dpo), `HF_TOKEN`(teamNN-call 값), `BASE_ENDPOINT_URL` · `BASE_MODEL_NAME`(`qwen3-14b-base`), `SFT_ENDPOINT_URL` · `SFT_MODEL_NAME`(배포 후 튜터 회신 값), `LANGFUSE_ENABLED` · `LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` · `LANGFUSE_BASE_URL`. 최종 평가에서 기본 · 학습 모델을 둘 다 부르므로 Endpoint 주소와 모델명을 두 벌 둔다.
 
 ```powershell
 uv sync

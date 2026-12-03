@@ -19,6 +19,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from common.constants import MAX_INPUT_TOKENS, MAX_NEW_TOKENS, MAX_TOTAL_TOKENS  # 아래 문장의 숫자가 상수와 어긋나지 않게
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT_JSON = ROOT / "contracts" / "contract.json"
 OUT_HTML = ROOT / "contracts" / "viewer.html"
@@ -44,7 +46,7 @@ MODULES = [
     {"id": "generation", "name": "답변 생성", "folder": "packages/generation/", "owner": "3. 답변 생성", "iface": "Generator",
      "entry": "generation.create_generator",
      "scope": "컨텍스트 조립, 프롬프트 템플릿, Endpoint 호출", "cli": [], "types": ["Passage", "GenerationResult"],
-     "rules": ["지문 순서를 바꾸지 않는다. 실제 입력(채팅 템플릿 포함) ≤ 1,792토큰",
+     "rules": [f"지문 순서를 바꾸지 않는다. 실제 입력(채팅 템플릿 포함) ≤ {MAX_INPUT_TOKENS:,}토큰",
                "학습(SFT·DPO)과 추론이 같은 build_messages() 를 쓴다",
                "모든 버전(base·sft·dpo)에 같은 생성 설정. 정답(answer)은 입력에 넣지 않는다",
                "빈 답·<think> 남은 답·끊긴 답은 OutputInvalidError. 빈 passages 는 ValueError"]},
@@ -72,7 +74,7 @@ MODULES = [
              "notebooks/dpo_colab.ipynb (선택)"],
      "types": ["QAItem", "PreferencePair"],
      "rules": ["기본 모델·리비전·채팅 템플릿·r>16 변경은 학습 전에 튜터 확인",
-               "길이를 자르지 않는다 (입력+256 > 2,048, 답변 > 256 이면 에러). 답변 토큰에만 손실",
+               f"길이를 자르지 않는다 (입력+{MAX_NEW_TOKENS} > {MAX_TOTAL_TOKENS:,}, 답변 > {MAX_NEW_TOKENS} 이면 에러). 답변 토큰에만 손실",
                "손실 NaN/inf·스텝 미달·제출 파일 4종 누락이면 멈춘다 (generation.finetune.checks)",
                "main 브랜치 금지. 새 Colab 에서 같은 SHA 로 입력·답변이 학습 직후와 같아야 한다"]},
 ]
@@ -91,7 +93,7 @@ FLOWS = [
     {"id": "f-hub", "from": "finetuning", "to": "endpoint", "label": "40자리 SHA", "types": [],
      "via": "aicampusLLM/teamNN 개인 브랜치 → 튜터 배포 요청", "rules": ["제출 파일 4종", "튜터 회신의 주소·모델명을 .env 에"]},
     {"id": "f-call", "from": "endpoint", "to": "generation", "label": "/v1/chat/completions", "types": [],
-     "via": "Bearer HF_TOKEN (팀 호출 토큰), vLLM", "rules": ["입력+출력 2,048토큰, max_tokens 256, enable_thinking False", "첫 요청 503 = 잠든 Endpoint, 409 = 팀 모델 미배포"]},
+     "via": "Bearer HF_TOKEN (팀 호출 토큰), vLLM", "rules": [f"입력+출력 {MAX_TOTAL_TOKENS:,}토큰, max_tokens {MAX_NEW_TOKENS}, enable_thinking False", "첫 요청 503 = 잠든 Endpoint, 409 = 팀 모델 미배포"]},
     {"id": "f-eval", "from": "generation", "to": "evaluation", "label": "generate()", "types": ["GenerationResult", "QAItem"],
      "via": "app 이 data·retrieval·generation 을 evaluation.create_evaluator 에 넘김", "rules": ["정답은 판정용 결과 파일에만", "base·sft 같은 입력"]},
 ]
@@ -116,7 +118,7 @@ ENV = [
     ("HF_TOKEN", "(팀 호출 토큰)", "str", "teamNN-call. Endpoint 호출"),
     ("BASE_ENDPOINT_URL / BASE_MODEL_NAME", "https://…endpoints.huggingface.cloud / qwen3-14b-base", "str", "튜터 안내"),
     ("SFT_ENDPOINT_URL / SFT_MODEL_NAME", "(튜터 배포 회신)", "str", "팀 모델"),
-    ("LANGFUSE_PUBLIC_KEY / SECRET_KEY / HOST", "(Langfuse 프로젝트)", "str", "교안 LLMOps 와 같은 이름"),
+    ("LANGFUSE_PUBLIC_KEY / SECRET_KEY / BASE_URL", "(Langfuse 프로젝트)", "str", "Langfuse SDK v4 이름 (예전 LANGFUSE_HOST 는 deprecated)"),
     ("ARTIFACTS_DIR", "artifacts", "path", "Colab 에서는 Drive 경로"),
     ("HF_UPLOAD_TOKEN", "(Colab 보안 비밀)", "str", "teamNN-upload. 노트북에서만"),
 ]

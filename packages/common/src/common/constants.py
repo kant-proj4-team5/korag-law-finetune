@@ -5,9 +5,11 @@ BASE_MODEL_ID = "unsloth/Qwen3-14B-unsloth-bnb-4bit"
 BASE_MODEL_REVISION = "46105e245750aad3be7fd1d81c21cb03a0e438ed"
 BASE_MODEL_NAME = "qwen3-14b-base"  # Endpoint 호출용 공통 기본 모델명
 
-# Endpoint 한도: 입력 + 출력 합계 2,048토큰, 출력 256 → 입력(채팅 템플릿·지시문·질문·지문) 최대 1,792
-MAX_TOTAL_TOKENS = 2048
-MAX_NEW_TOKENS = 256
+# 팀 토큰 한도: 입력 + 출력 합계 3,072토큰, 출력 512 → 입력(채팅 템플릿·지시문·질문·지문) 최대 2,560
+# 튜터가 Endpoint 최대 길이를 4,096 으로 열어 두었고, 그 안에서 팀이 3,072 로 정했다 (2026-12-03, 2,048 · 256 에서 올림).
+# 테스트 결과에 따라 바뀔 수 있다. 값은 여기서만 바꾸고, 바꾸기 전 한도로 낸 학습·평가 결과와 섞어 비교하지 않는다.
+MAX_TOTAL_TOKENS = 3072
+MAX_NEW_TOKENS = 512
 MAX_INPUT_TOKENS = MAX_TOTAL_TOKENS - MAX_NEW_TOKENS
 
 LORA_MAX_R = 16  # r>16 은 튜터 확인 필요

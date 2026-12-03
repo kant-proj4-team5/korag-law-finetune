@@ -1,4 +1,4 @@
-"""수업 모델 토크나이저로 '실제 모델 입력' 토큰 수 세기 (Endpoint 2,048토큰 한도 검사용).
+"""수업 모델 토크나이저로 '실제 모델 입력' 토큰 수 세기 (토큰 한도 constants.MAX_INPUT_TOKENS 검사용).
 
 Qwen3 채팅 템플릿(enable_thinking=False)을 그대로 문자열로 만들어 센다.
 실제 토크나이저(get_token_counter)는 외부 라이브러리가 필요해 app/tokenizer.py 에 있다 (common 은 표준 라이브러리 + pydantic 만).

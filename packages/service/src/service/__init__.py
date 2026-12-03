@@ -8,7 +8,7 @@ from .tracing import LangfuseTracer, NoopTracer
 
 
 def create_tracer(enabled: bool) -> Tracer:
-    # enabled=True 면 LangfuseTracer (TODO(service): tracing.py 에서 구현), False 면 기록하지 않는 NoopTracer
+    # enabled=True 면 LangfuseTracer (키·주소가 없거나 인증이 실패하면 서버를 띄우지 않음), False 면 기록하지 않는 NoopTracer
     if enabled:
         return LangfuseTracer()
     return NoopTracer()

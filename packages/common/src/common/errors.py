@@ -35,7 +35,7 @@ class RetrievalError(ProjectError):
 
 
 class InputTooLongError(ProjectError):
-    """입력이 Endpoint 한도(입력+출력 2,048토큰)를 넘는다."""
+    """입력이 토큰 한도(constants.MAX_INPUT_TOKENS)를 넘는다."""
 
     code = "input_too_long"
     http_status = 400

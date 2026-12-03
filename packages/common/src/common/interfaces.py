@@ -56,7 +56,7 @@ class Generator(Protocol):
 
     def generate(self, question: str, passages: list[Passage], version: str, *, callbacks: list | None = None) -> GenerationResult:
         """지문 순서를 바꾸지 않는다(빼거나 자를 수는 있음: dropped_passages·truncated_passages 에 기록).
-        입력 ≤ 1,792토큰. 같은 version 이면 같은 생성 설정. 빈 passages 는 ValueError, 근거를 하나도 못 넣으면 InputTooLongError."""
+        입력 ≤ constants.MAX_INPUT_TOKENS. 같은 version 이면 같은 생성 설정. 빈 passages 는 ValueError, 근거를 하나도 못 넣으면 InputTooLongError."""
 
     def warmup(self, version: str) -> None:
         """잠든 Endpoint 를 깨운다 (mock 은 아무것도 하지 않음)."""

@@ -3,9 +3,9 @@
  "model": {
   "base_id": "unsloth/Qwen3-14B-unsloth-bnb-4bit",
   "base_revision": "46105e245750aad3be7fd1d81c21cb03a0e438ed",
-  "max_total_tokens": 2048,
-  "max_new_tokens": 256,
-  "max_input_tokens": 1792
+  "max_total_tokens": 3072,
+  "max_new_tokens": 512,
+  "max_input_tokens": 2560
  },
  "modules": [
   {
@@ -125,7 +125,7 @@
     "GenerationResult"
    ],
    "rules": [
-    "지문 순서를 바꾸지 않는다. 실제 입력(채팅 템플릿 포함) ≤ 1,792토큰",
+    "지문 순서를 바꾸지 않는다. 실제 입력(채팅 템플릿 포함) ≤ 2,560토큰",
     "학습(SFT·DPO)과 추론이 같은 build_messages() 를 쓴다",
     "모든 버전(base·sft·dpo)에 같은 생성 설정. 정답(answer)은 입력에 넣지 않는다",
     "빈 답·<think> 남은 답·끊긴 답은 OutputInvalidError. 빈 passages 는 ValueError"
@@ -144,7 +144,7 @@
     {
      "path": "common.interfaces.Generator",
      "sig": "generate(self, question: str, passages: list[Passage], version: str, *, callbacks: list | None = None) -> GenerationResult",
-     "doc": "지문 순서를 바꾸지 않는다(빼거나 자를 수는 있음: dropped_passages·truncated_passages 에 기록).\n입력 ≤ 1,792토큰. 같은 version 이면 같은 생성 설정. 빈 passages 는 ValueError, 근거를 하나도 못 넣으면 InputTooLongError."
+     "doc": "지문 순서를 바꾸지 않는다(빼거나 자를 수는 있음: dropped_passages·truncated_passages 에 기록).\n입력 ≤ constants.MAX_INPUT_TOKENS. 같은 version 이면 같은 생성 설정. 빈 passages 는 ValueError, 근거를 하나도 못 넣으면 InputTooLongError."
     },
     {
      "path": "common.interfaces.Generator",
@@ -254,7 +254,7 @@
    ],
    "rules": [
     "기본 모델·리비전·채팅 템플릿·r>16 변경은 학습 전에 튜터 확인",
-    "길이를 자르지 않는다 (입력+256 > 2,048, 답변 > 256 이면 에러). 답변 토큰에만 손실",
+    "길이를 자르지 않는다 (입력+512 > 3,072, 답변 > 512 이면 에러). 답변 토큰에만 손실",
     "손실 NaN/inf·스텝 미달·제출 파일 4종 누락이면 멈춘다 (generation.finetune.checks)",
     "main 브랜치 금지. 새 Colab 에서 같은 SHA 로 입력·답변이 학습 직후와 같아야 한다"
    ],
@@ -353,7 +353,7 @@
    "types": [],
    "via": "Bearer HF_TOKEN (팀 호출 토큰), vLLM",
    "rules": [
-    "입력+출력 2,048토큰, max_tokens 256, enable_thinking False",
+    "입력+출력 3,072토큰, max_tokens 512, enable_thinking False",
     "첫 요청 503 = 잠든 Endpoint, 409 = 팀 모델 미배포"
    ]
   },
@@ -850,9 +850,9 @@
      "required": true,
      "default": null,
      "constraints": [
-      "≤ 1792"
+      "≤ 2560"
      ],
-     "doc": "채팅 템플릿 포함 실제 입력 토큰 수 (≤ 1,792)"
+     "doc": "채팅 템플릿 포함 실제 입력 토큰 수 (≤ MAX_INPUT_TOKENS)"
     },
     {
      "name": "latency_ms",
@@ -1031,7 +1031,7 @@
    "name": "InputTooLongError",
    "code": "input_too_long",
    "http": 400,
-   "doc": "입력이 Endpoint 한도(입력+출력 2,048토큰)를 넘는다."
+   "doc": "입력이 토큰 한도(constants.MAX_INPUT_TOKENS)를 넘는다."
   },
   {
    "name": "DataValidationError",
@@ -1110,19 +1110,19 @@
   {
    "key": "constants.MAX_TOTAL_TOKENS",
    "type": "int",
-   "value": 2048,
+   "value": 3072,
    "constraints": []
   },
   {
    "key": "constants.MAX_NEW_TOKENS",
    "type": "int",
-   "value": 256,
+   "value": 512,
    "constraints": []
   },
   {
    "key": "constants.MAX_INPUT_TOKENS",
    "type": "int",
-   "value": 1792,
+   "value": 2560,
    "constraints": []
   },
   {
@@ -1216,11 +1216,11 @@
    ]
   },
   {
-   "key": "env.LANGFUSE_PUBLIC_KEY / SECRET_KEY / HOST",
+   "key": "env.LANGFUSE_PUBLIC_KEY / SECRET_KEY / BASE_URL",
    "type": "str",
    "value": "(Langfuse 프로젝트)",
    "constraints": [
-    "교안 LLMOps 와 같은 이름"
+    "Langfuse SDK v4 이름 (예전 LANGFUSE_HOST 는 deprecated)"
    ]
   },
   {
@@ -1333,7 +1333,7 @@
     },
     {
      "status": "400",
-     "description": "입력이 2,048토큰 한도를 넘음 (input_too_long)",
+     "description": "입력이 2,560토큰 한도(입력+출력 3,072)를 넘음 (input_too_long)",
      "model": "QueryResponse"
     },
     {

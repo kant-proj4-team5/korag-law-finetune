@@ -2,6 +2,7 @@
 
 import pytest
 
+from common.constants import MAX_INPUT_TOKENS
 from common.tokens import count_prompt_tokens
 from common.types import Passage
 from generation import create_generator
@@ -66,7 +67,7 @@ def test_encode_masks_prompt_and_keeps_answer_with_eos():
 
 
 def test_encode_rejects_too_long_instead_of_truncating():
-    long_user = [MSGS[0], {"role": "user", "content": "가" * 1900}, MSGS[2]]
+    long_user = [MSGS[0], {"role": "user", "content": "가" * (MAX_INPUT_TOKENS + 10)}, MSGS[2]]
     with pytest.raises(checks.CheckError, match="한도"):
         checks.encode_example(FakeQwenTokenizer(), long_user)
 
