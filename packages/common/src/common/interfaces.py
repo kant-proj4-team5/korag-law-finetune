@@ -20,7 +20,7 @@ class DataProvider(Protocol):
         """다운로드 → 추출 → 정제 → 문서 단위 분할 → 파일 저장. 요약(문항 수·제외 수 등)을 돌려준다."""
 
     def load_corpus(self) -> list[Page]:
-        """검색 코퍼스. 질문·정답은 들어가지 않는다. 비어 있으면 IndexNotReadyError."""
+        """검색 코퍼스. 질문·정답은 들어가지 않는다. 문서 정보(doc_type·metadata)는 채워도 된다(같은 문서의 쪽은 같은 값). 비어 있으면 IndexNotReadyError."""
 
     def load_items(self, split: Split) -> list[QAItem]:
         """split 의 문항 전체. 같은 문서의 문항은 한 split 에만 있다."""
@@ -40,7 +40,8 @@ class Retriever(Protocol):
     """검색 모듈. 진입점: retrieval.create_retriever(corpus)"""
 
     def retrieve(self, query: str, k: int) -> list[Passage]:
-        """점수 내림차순, rank 1부터, 최대 k개. 근거가 없으면 빈 리스트(실패 아님). 빈 질문은 RetrievalError."""
+        """점수 내림차순, rank 1부터, 최대 k개. 근거가 없으면 빈 리스트(실패 아님). 빈 질문은 RetrievalError.
+        Page 의 doc_type·metadata 가 있으면 Passage 에 그대로 옮긴다."""
 
     def as_langchain(self, k: int) -> Any:
         """같은 검색을 LangChain BaseRetriever 로 (발제문: LangChain 검색기). Document.metadata 는 Passage 필드."""

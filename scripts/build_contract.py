@@ -28,17 +28,19 @@ MODULES = [
     {"id": "data", "name": "데이터", "folder": "packages/data/", "owner": "1. 데이터 파이프라인", "iface": "DataProvider",
      "entry": "data.create_data_provider",
      "scope": "다운로드, PDF 추출, 정제, 문서 단위 분할, 검색 코퍼스, 선호쌍 3쌍 이상 작성",
-     "cli": ["uv run python -m app.cli prepare-data"], "types": ["Page", "QAItem", "PreferencePair", "Passage", "Split", "Stage"],
+     "cli": ["uv run python -m app.cli prepare-data"], "types": ["Page", "DocMetadata", "QAItem", "PreferencePair", "Passage", "Split", "Stage"],
      "rules": ["같은 문서의 문항은 한 split 에만 (common.checks.validate_split)",
                "평가 문항(dev·final)은 학습 전에 고정하고 매번 같은 목록·순서로 돌려준다",
                "선호쌍은 common.checks.validate_preference_pairs 를 통과해야 한다 (3쌍 이상, 학습 문항, 원문 근거)",
-               "코퍼스에는 질문·정답을 넣지 않는다. 버린 문항은 이유와 함께 남긴다"]},
+               "코퍼스에는 질문·정답을 넣지 않는다. 버린 문항은 이유와 함께 남긴다",
+               "Page 의 doc_type·metadata 는 문서 목록(law_doc_manifest.jsonl)과 같은 구조. 같은 문서의 쪽은 같은 값, 모르면 None (빈 문자열 금지)"]},
     {"id": "retrieval", "name": "검색", "folder": "packages/retrieval/", "owner": "2. 검색", "iface": "Retriever",
      "entry": "retrieval.create_retriever",
-     "scope": "청크, 인덱스, 리트리버(BM25) + (벡터 검색, 리랭킹)", "cli": [], "types": ["Page", "Passage"],
+     "scope": "청크, 인덱스, 리트리버(BM25) + (벡터 검색, 리랭킹)", "cli": [], "types": ["Page", "Passage", "DocMetadata"],
      "rules": ["점수 내림차순, rank 1부터, 최대 k개. 같은 입력이면 같은 chunk_id",
                "근거가 없으면 빈 리스트(실패 아님), 빈 질문은 RetrievalError, 코퍼스가 비면 IndexNotReadyError",
-               "as_langchain(k) 는 같은 검색을 LangChain 검색기로 (Document.metadata = Passage 필드)"]},
+               "as_langchain(k) 는 같은 검색을 LangChain 검색기로 (Document.metadata = Passage 필드)",
+               "Page 의 doc_type·metadata 가 있으면 Passage 에 그대로 옮긴다. 단 metadata.parquet 은 검색 인덱스·프롬프트에 쓰지 않는다 (규칙 3)"]},
     {"id": "generation", "name": "답변 생성", "folder": "packages/generation/", "owner": "3. 답변 생성", "iface": "Generator",
      "entry": "generation.create_generator",
      "scope": "컨텍스트 조립, 프롬프트 템플릿, Endpoint 호출", "cli": [], "types": ["Passage", "GenerationResult"],
@@ -175,6 +177,7 @@ def build() -> dict:
 
     types = {}
     group = {"Page": "데이터", "QAItem": "데이터", "PreferencePair": "데이터", "Passage": "검색", "GenerationResult": "생성",
+             "DocMetadata": "데이터", "ParquetInfo": "데이터", "PdfInfo": "데이터",
              "QueryRequest": "HTTP", "Source": "HTTP", "QueryResponse": "HTTP"}
     for name, cls in vars(T).items():
         if inspect.isclass(cls) and issubclass(cls, BaseModel) and cls.__module__ == T.__name__ and not name.startswith("_"):

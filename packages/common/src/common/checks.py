@@ -15,6 +15,11 @@ def _squash(s: str) -> str:
     return _WS.sub("", s)
 
 
+def _page_keys(item: QAItem) -> list[tuple[str, int]]:
+    """문항의 근거 (doc_id, 쪽) 목록. sources 순서대로, 문서가 여러 개여도 모두 센다."""
+    return [(sc["doc_id"], pg) for sc in item.sources for pg in sc["pages"]]
+
+
 def validate_preference_pairs(pairs: list[PreferencePair], train_items: list[QAItem], pages: list[Page]) -> None:
     """선호쌍 필수 조건 (발제문 STEP 3, 8장). 어기면 DataValidationError.
 
@@ -38,17 +43,19 @@ def validate_preference_pairs(pairs: list[PreferencePair], train_items: list[QAI
             raise DataValidationError(f"qid={p.qid} 질문이 원본과 다릅니다")
         if _squash(p.chosen) == _squash(p.rejected):
             raise DataValidationError(f"qid={p.qid} chosen 과 rejected 가 같습니다")
-        missing = [pg for pg in item.pages if (item.doc_id, pg) not in page_text]
+        keys = _page_keys(item)
+        missing = [f"{doc_id} {pg}쪽" for doc_id, pg in keys if (doc_id, pg) not in page_text]
         if missing:
             raise DataValidationError(f"qid={p.qid} 근거 페이지 {missing} 원문을 찾을 수 없습니다")
-        context = "".join(page_text[(item.doc_id, pg)] for pg in item.pages)
+        context = "".join(page_text[k] for k in keys)
         if _squash(p.evidence) not in _squash(context):
-            raise DataValidationError(f"qid={p.qid} evidence 문장이 원문({item.source} {item.pages}쪽)에 없습니다")
+            where = ", ".join(f"{sc['doc']} {sc['pages']}쪽" for sc in item.sources)
+            raise DataValidationError(f"qid={p.qid} evidence 문장이 원문({where})에 없습니다")
 
 
 def validate_split(items: dict[str, list[QAItem]]) -> None:
-    """문서 단위 분할 규칙: 같은 문서가 두 split 에 없고, qid 가 전체에서 유일하다."""
-    docs = {s: {i.doc_id for i in its} for s, its in items.items()}
+    """문서 단위 분할 규칙: 같은 문서가 두 split 에 없고(문항의 근거 문서를 모두 센다), qid 가 전체에서 유일하다."""
+    docs = {s: {sc["doc_id"] for i in its for sc in i.sources} for s, its in items.items()}
     names = list(docs)
     for a_i, a in enumerate(names):
         for b in names[a_i + 1:]:

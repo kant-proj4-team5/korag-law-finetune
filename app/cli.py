@@ -44,7 +44,8 @@ def build_sft_data(dp: DataProvider, gen: Generator, count) -> dict:
         if n_in + MAX_NEW_TOKENS > MAX_TOTAL_TOKENS or n_out > MAX_NEW_TOKENS:
             excluded.append({"qid": it.qid, "input_tokens": n_in, "answer_tokens": n_out})
             continue
-        rows.append({"id": it.qid, "group_id": it.doc_id, "messages": msgs + [{"role": "assistant", "content": it.answer}]})
+        # group_id: 문서 단위 묶음. 근거 문서가 여러 개면 첫 문서 기준
+        rows.append({"id": it.qid, "group_id": it.sources[0]["doc_id"], "messages": msgs + [{"role": "assistant", "content": it.answer}]})
     if not rows:
         raise DataValidationError("학습할 문항이 0개입니다 (모두 길이 한도로 빠졌거나 train 이 비었음)")
     train = {i.qid: i for i in dp.load_items("train")}

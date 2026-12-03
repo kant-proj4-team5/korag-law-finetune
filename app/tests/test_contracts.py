@@ -39,6 +39,9 @@ def _check_data_contract(dp):
     assert isinstance(dp, DataProvider)
     corpus = dp.load_corpus()
     assert corpus and all(isinstance(p, Page) for p in corpus)
+    docs = {}
+    for p in corpus:  # 문서 정보는 문서마다 하나: 같은 문서의 쪽은 같은 doc_type·metadata
+        assert docs.setdefault(p.doc_id, (p.doc_type, p.metadata)) == (p.doc_type, p.metadata), f"{p.source} 의 쪽마다 문서 정보가 다릅니다"
     items = {s: dp.load_items(s) for s in ("train", "dev", "final")}
     assert all(items.values()) and all(isinstance(i, QAItem) and i.split == s for s, its in items.items() for i in its)
     validate_split(items)
@@ -48,7 +51,7 @@ def _check_data_contract(dp):
         assert {i.qid for i in ev} <= {i.qid for i in items[stage]}
     gold = dp.gold_passages(items["dev"][0])
     assert gold and all(isinstance(p, Passage) and p.text for p in gold)
-    assert [p.page for p in gold] == items["dev"][0].pages
+    assert [p.page for p in gold] == [pg for sc in items["dev"][0].sources for pg in sc["pages"]]
     dp.load_preference_pairs()  # 내부에서 common.checks.validate_preference_pairs 를 통과해야 한다
 
 
