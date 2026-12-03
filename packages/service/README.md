@@ -11,9 +11,9 @@
 그 밖에 이 패키지 안의 모든 것: 구현 파일, 새 파일, 설정 값, 테스트(`tests/`), 이 문서. 라이브러리 추가는 이 패키지 `pyproject.toml` 에 넣고 `chore/` 작은 PR 로.
 
 ## 할 일
-- [ ] `src/service/tracing.py` 의 `LangfuseTracer` 구현 (교안 LLMOps v4 방식, 파일 안 안내)
-- [ ] `src/service/qa.py`: trace 에 모델 버전·실제 입력·답변·처리 시간·오류가 남도록 보강
-- [ ] 완성되면 `src/service/__init__.py` 의 `create_tracer()` 를 바꾸기
+- [x] `src/service/tracing.py` 의 `LangfuseTracer` 구현 (교안 LLMOps v4 방식, 검색 기록에서 parquet 출처는 뺌. #30)
+- [x] `src/service/qa.py`: trace 에 모델 버전·실제 입력·답변·처리 시간·오류가 남도록 보강 (#30)
+- [x] `src/service/__init__.py` 의 `create_tracer()`: `enabled=True` 면 `LangfuseTracer` (#30)
 
 ## 확인
 ```powershell
