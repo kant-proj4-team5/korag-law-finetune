@@ -105,7 +105,8 @@ class KoRAGDataProvider:
             if not pdf.exists():
                 raise DataValidationError(f"PDF 가 없습니다: {pdf} (convert_sources_pdfs.py --pdf 를 먼저 실행)")
             for no, text in enumerate(_extract_pages(pdf), start=1):
-                pages.append(Page(doc_id=doc_id, source=r["doc"], page=no, text=text))
+                pages.append(Page(doc_id=doc_id, source=r["doc"], page=no, text=text,
+                                  doc_type=r.get("doc_type"), metadata=r.get("metadata")))
         text_of = {(p.doc_id, p.page): p.text for p in pages}
         n_pages = {}
         for p in pages:
@@ -178,9 +179,18 @@ class KoRAGDataProvider:
         return self.load_items(stage)
 
     def gold_passages(self, item: QAItem) -> list[Passage]:
-        # TODO(데이터/생성·평가 담당): 문항의 근거 쪽(item.sources[].pages)을 지문으로 돌려주는 함수. 아직 구현하지 않았다.
-        #   chunk_id 는 지정 원문용 gold:<doc_id>:p<쪽 3자리> (검색이 만드는 d_…#0005 와 머리표로 구분), score·rank 는 None.
-        raise NotImplementedError("TODO: gold_passages (item.sources 의 문서·쪽 원문을 Passage 로 돌려준다)")
+        """문항의 지정 원문: item.sources 의 문서·쪽 순서대로 한 쪽당 지문 하나 (검색을 거치지 않으므로 score·rank 는 None).
+        chunk_id 는 gold:<doc_id>:p<쪽 3자리>. 검색이 만드는 chunk_id(d_…#0005)와 머리표로 구분한다."""
+        pages = {(p.doc_id, p.page): p for p in self.load_corpus()}
+        out = []
+        for sc in item.sources:
+            for pg in sc["pages"]:
+                p = pages.get((sc["doc_id"], pg))
+                if p is None:
+                    raise DataValidationError(f"qid={item.qid}: {sc['doc']} {pg}쪽이 코퍼스에 없습니다")
+                out.append(Passage(chunk_id=f"gold:{sc['doc_id']}:p{pg:03d}", doc_id=sc["doc_id"], source=sc["doc"],
+                                   page=pg, text=p.text, doc_type=p.doc_type, metadata=p.metadata))
+        return out
 
     def load_preference_pairs(self) -> list[PreferencePair]:
         pairs = read_jsonl(PREFERENCE_PAIRS_PATH, PreferencePair)  # 비어 있으면 DataValidationError (팀당 3쌍 이상 필수)
