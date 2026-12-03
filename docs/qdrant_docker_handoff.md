@@ -39,7 +39,7 @@ services:
   api:
     build: .
     depends_on:
-      - qdrant   # RETRIEVAL_MODE=hybrid 일 때 api 가 쓰는 벡터 DB
+      - qdrant   # RETRIEVAL_VECTOR=true 일 때 api 가 쓰는 벡터 DB
     # ... 나머지는 그대로 ...
 
   qdrant:
@@ -59,10 +59,12 @@ volumes:
 `# --- 기타 ---` 바로 위에 넣습니다. 파일 규칙대로 값 뒤에 주석을 달지 않았고, 주소 · 키는 빈칸입니다.
 
 ```dotenv
-# --- 검색 (검색 담당이 구현하는 검색기가 읽음) ---
-# bm25 (기본, 리랭킹 끔) | rerank (리랭킹) | hybrid (BM25 + 벡터 + 리랭킹)
-RETRIEVAL_MODE=bm25
-# hybrid 일 때 Qdrant 주소. docker compose 로 띄운 api 는 http://qdrant:6333, uv 로 직접 실행하면 http://localhost:6333. 비우면 artifacts/retrieval/qdrant 로컬 폴더
+# --- 검색 (검색 담당이 구현하는 검색기가 읽음, true / false) ---
+# BM25 + 벡터(Qdrant). 비우면 BM25 만
+RETRIEVAL_VECTOR=
+# 리랭커: true = 리랭커로 순서 (비교 · 평가) / false = BM25 · 벡터 순위를 RRF 로 섞기 (시연, 빠름)
+RETRIEVAL_RERANK=
+# 벡터를 켤 때 Qdrant 주소. docker compose 로 띄운 api 는 http://qdrant:6333, uv 로 직접 실행하면 http://localhost:6333. 비우면 artifacts/retrieval/qdrant 로컬 폴더
 QDRANT_URL=
 # 클라우드 Qdrant 를 쓸 때만 넣는다. 로컬 Docker Qdrant 는 비워 둔다
 QDRANT_API_KEY=
@@ -78,9 +80,10 @@ QDRANT_API_KEY=
 ## 미리 알려 드릴 점 (제가 챙기겠습니다)
 
 - **torch 크기**: Linux 에서 torch 를 그냥 받으면 GPU 용(수 GB)이 설치됩니다. 1번에서 Docker 에는 CPU 용이 설치되도록 맞추겠습니다. 혹시 이 설정이 루트 `pyproject.toml` 에 들어가야 하면 그 부분만 따로 부탁드리겠습니다.
-- **모델 내려받기**: hybrid 로 처음 뜰 때 임베딩 모델(KURE-v3)과 리랭커를 Hugging Face 에서 받습니다. 기존 `hf_cache` 볼륨에 저장되니 compose 를 더 고칠 필요는 없습니다.
-- **Qdrant 는 처음엔 비어 있습니다**: hybrid 로 처음 시작할 때 코드가 채우는데, CPU 에서는 오래 걸릴 수 있습니다. 제가 만든 벡터 스냅샷(약 100MB)을 따로 나눠 드릴 수도 있습니다. 데이터라 git 에는 올리지 않습니다.
+- **모델 내려받기**: 벡터 · 리랭커를 켜고 처음 뜰 때 임베딩 모델(KURE-v3)과 리랭커를 Hugging Face 에서 받습니다. 기존 `hf_cache` 볼륨에 저장되니 compose 를 더 고칠 필요는 없습니다.
+- **Qdrant 는 처음엔 비어 있습니다**: 벡터를 켜고 처음 시작할 때 코드가 채우는데, CPU 에서는 오래 걸릴 수 있습니다. 제가 만든 벡터 스냅샷(약 100MB)을 따로 나눠 드릴 수도 있습니다. 데이터라 git 에는 올리지 않습니다.
 - **Qdrant 에 들어가는 것**: 문서 청크의 벡터와 `chunk_id · doc_id · 파일명 · 쪽` 뿐입니다. 질문 · 답 · 평가 문서 정보는 넣지 않습니다 (규칙 3).
-- **기본값은 그대로 BM25** 입니다. `.env` 에 `RETRIEVAL_MODE=hybrid` 를 넣은 사람만 리랭킹 · 벡터를 씁니다.
+- **기본값은 그대로 BM25** 입니다. `.env` 에 `RETRIEVAL_VECTOR=true` · `RETRIEVAL_RERANK=true` 를 넣은 사람만 벡터 · 리랭커를 씁니다. 시연 때는 `RETRIEVAL_RERANK=false` 로 리랭커만 끄면 빨라집니다 (CPU 질문당 2.1초 → 0.15초, dev 근거 쪽 포함 95.5% → 76.6%).
+- **(2026-12-03 바뀜)** 예전 안의 `RETRIEVAL_MODE` (bm25 · rerank · hybrid) 는 없앴습니다. PR #29 의 `.env.example` 도 위 두 줄로 바꿔 주세요.
 
 궁금하신 점이나 다르게 하고 싶으신 부분 있으면 편하게 말씀해 주세요. 감사합니다!
