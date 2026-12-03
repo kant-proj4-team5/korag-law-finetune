@@ -1,4 +1,4 @@
-"""벡터 후보 (Qdrant): BM25 후보에 의미가 가까운 청크를 더해 리랭커에 넘긴다 (hybrid 모드, 2026-12-03).
+"""벡터 후보 (Qdrant): BM25 후보에 의미가 가까운 청크를 더한다 (.env RETRIEVAL_VECTOR=true, 2026-12-03).
 
 - 임베딩: nlpai-lab/KURE-v3 로 색인 본문(검색 머리말 + 관계법령 설명 + 본문)을 벡터로 바꾼다. 문서 정보(metadata)는 넣지 않는다.
 - 저장: Qdrant. QDRANT_URL 이 있으면 그 서버(QDRANT_API_KEY), 없으면 ARTIFACTS_DIR/retrieval/qdrant 로컬 폴더.
@@ -10,8 +10,8 @@
   (payload_sha1 비교) 그 점의 payload 만 바꾼다 (다시 임베딩하지 않는다).
 - 검색은 정확 검색(exact)이다. Qdrant 서버의 기본 근사 검색(HNSW)은 2026-12-03 dev 154문항 중 48문항에서 상위 10개가
   로컬(정확 검색)과 달랐다. 청크가 1만 2천 개 정도라 정확 검색도 질문당 16ms(근사 14ms)였다.
-- 벡터 후보만으로는 순서를 정하지 않는다. 리랭커가 BM25 후보와 함께 점수를 매긴다 (bm25.py).
-torch · sentence-transformers · qdrant-client 는 hybrid 모드에서만 불러온다.
+- 순서는 bm25.py 가 정한다: 리랭커를 켜면 리랭커가 BM25 후보와 함께 점수를 매기고, 끄면 RRF 로 BM25 순위와 섞는다.
+torch · sentence-transformers · qdrant-client 는 RETRIEVAL_VECTOR=true 일 때만 불러온다.
 """
 
 from __future__ import annotations

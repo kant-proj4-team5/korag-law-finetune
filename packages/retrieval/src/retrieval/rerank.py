@@ -1,6 +1,6 @@
-"""리랭커: BM25 후보(hybrid 모드에서는 벡터 후보 포함)를 질문과 함께 읽어 순서를 다시 매긴다 (2026-12-03, 근거는 이 패키지 CLAUDE.md).
+"""리랭커: BM25 후보(벡터를 켜면 벡터 후보 포함)를 질문과 함께 읽어 순서를 다시 매긴다 (2026-12-03, 근거는 이 패키지 CLAUDE.md).
 
-torch · sentence-transformers 는 rerank · hybrid 모드에서만 불러온다. bm25 모드(기본)에서는 이 두 패키지가 없어도 검색이 돈다.
+.env RETRIEVAL_RERANK=true 일 때만 torch · sentence-transformers 를 불러온다. 끄면(기본) 이 두 패키지 없이도 BM25 검색이 돈다.
 리랭커 입력은 색인 본문(검색 머리말 + 관계법령 설명 + 본문)뿐이다. 문서 정보(metadata)는 넣지 않는다 (규칙 3).
 """
 

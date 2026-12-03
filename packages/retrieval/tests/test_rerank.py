@@ -6,7 +6,7 @@ import pytest
 
 from common.errors import IndexNotReadyError, RetrievalError
 from common.types import Page
-from retrieval import MODE_ENV, CrossEncoderReranker, create_retriever
+from retrieval import RERANK_ENV, VECTOR_ENV, CrossEncoderReranker, create_retriever
 from retrieval.bm25 import BM25Retriever, row_chunk
 
 
@@ -108,14 +108,17 @@ def test_reranker_failure_is_retrieval_error():
 
 
 def test_create_retriever_rerank_is_off_by_default(monkeypatch):
-    monkeypatch.delenv(MODE_ENV, raising=False)
+    for name in (VECTOR_ENV, RERANK_ENV, "RETRIEVAL_MODE"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setitem(sys.modules, "sentence_transformers", None)  # 켜면 불러오다 실패할 상태
     r = create_retriever([Page(doc_id="a", source="a.pdf", page=1, text="보증금 반환")])
     assert r._reranker is None and r.retrieve("보증금", 1)
 
 
 def test_rerank_on_without_packages_is_index_not_ready(monkeypatch):
-    monkeypatch.setenv(MODE_ENV, "rerank")
+    for name in (VECTOR_ENV, "RETRIEVAL_MODE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(RERANK_ENV, "true")
     monkeypatch.setitem(sys.modules, "sentence_transformers", None)
     with pytest.raises(IndexNotReadyError):
         create_retriever([Page(doc_id="a", source="a.pdf", page=1, text="보증금 반환")])

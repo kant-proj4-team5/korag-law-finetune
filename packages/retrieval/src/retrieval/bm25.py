@@ -14,9 +14,11 @@
 - 근거 없음: 리랭커 점수가 RERANK_MIN_SCORE(-4) 보다 낮은 후보는 버린다. 남는 후보가 없으면 빈 리스트를 돌려준다
   (서비스는 모델을 부르지 않고 no_context 로 답한다). 리랭커를 끈 BM25 단독에는 이 기준이 없다.
 
-벡터 후보 (선택, vector.py · hybrid 모드)
-- 벡터 색인(Qdrant)을 주면 질문과 의미가 가까운 청크 vector_k 개(기본 10) 중 BM25 후보에 없는 것을 BM25 후보 뒤에 더한다.
-  순서는 리랭커가 정하므로 벡터 후보는 리랭커가 있을 때만 쓴다. BM25 점수가 0 이어도 벡터 후보로는 들어올 수 있다.
+벡터 후보 (선택, vector.py · .env RETRIEVAL_VECTOR=true)
+- 벡터 색인(Qdrant)을 주면 질문과 의미가 가까운 청크 vector_k 개(기본 10)를 후보에 더한다. BM25 점수가 0 이어도 들어올 수 있다.
+- 순서: 리랭커가 있으면 BM25 후보 뒤에 벡터 후보(BM25 후보에 없는 것)를 붙여 리랭커가 정한다.
+  리랭커가 없으면 RRF 로 두 순위를 섞는다: 점수 = BM25 비율 / (RRF_K + BM25 순위) + 벡터 비율 / (RRF_K + 벡터 순위).
+  한쪽에만 있으면 그쪽 몫만 더한다. 같은 점수는 BM25 순서. 지문 점수는 RRF 점수다. 비율은 rrf_weights (기본 1:1).
 
 지문 조립 (생성 파트는 지문 순서를 바꾸지 않으므로 묶음과 순서는 여기서 끝낸다)
 - 점수 상위 CANDIDATES 개를 후보로 순위대로 본다. 같은 group(같은 조 · 같은 사례)의 후보 조각은 첫 조각 자리에서
@@ -26,7 +28,7 @@
 - 지문 예산 가드: 지문 합계가 PASSAGE_BUDGET 토큰을 넘게 되는 지문은 건너뛰고 다음 지문을 넣는다 (순서는 그대로).
   합친 지문이 넘으면 가장 점수 높은 조각만으로 다시 넣어 본다. 지문 하나의 토큰은 청크 파일의 n_tokens(Qwen3-14B
   토크나이저)로 센 본문 추정치에, 생성 프롬프트가 지문마다 붙이는 머리말 '[S1] (파일명 쪽)' 몫(HEADER_TOKENS + 파일명
-  글자 수)을 더한 상한이다. 페이지 조각(토큰 수 없음)은 가드를 적용하지 않는다. 최종 입력 한도(1,792)는 생성 파트가 다시 확인한다.
+  글자 수)을 더한 상한이다. 페이지 조각(토큰 수 없음)은 가드를 적용하지 않는다. 최종 입력 한도(common MAX_INPUT_TOKENS, 2026-12-03 2,560)는 생성 파트가 다시 확인한다.
 - 합친 지문의 점수는 그 자리를 정한 조각(묶음에서 가장 높은 후보)의 점수, page 는 원문 순서 첫 조각의 쪽, chunk_id 는
   '문서ID#순번+순번' (예: d_c11bcef7#0013+0016) 이다. 결과는 점수 내림차순, rank 1부터, 최대 k개.
 """
@@ -58,9 +60,11 @@ CHUNK_FILES = ("chunks_train.jsonl", "chunks_val.jsonl", "ocr_chunks_train.jsonl
 ORDER = re.compile(r"#(\d+)$")  # 문서 안 순번 (chunking.py 의 chunk_id '문서ID#0012'). OCR 청크에는 없다
 
 CANDIDATES = 20  # 지문을 고르는 후보 수
+RRF_K = 60  # RRF 상수 (보통 쓰는 값). 순위가 낮아질수록 몫이 줄어드는 정도
+RRF_WEIGHTS = (1.0, 1.0)  # 리랭커를 끌 때 (BM25 비율, 벡터 비율). 2026-12-03 우선 1:1, 비율은 나중에 조절한다
 EXPAND_WINDOW = 10  # 같은 조의 항이 이 안에 2개 이상이면 조 전체로 넓힌다
 ARTICLE_LIMIT = 700  # 조 전체로 넓히는 최대 토큰
-PASSAGE_BUDGET = 1200  # 지문 합계 예산 (지문 머리말 포함. 지시문 · 질문 · 템플릿을 더해 1,792 안에 들도록)
+PASSAGE_BUDGET = 1200  # 지문 합계 예산 (지문 머리말 포함. 지시문 · 질문 · 템플릿을 더해 MAX_INPUT_TOKENS 안에 들도록. 1,792 일 때 정한 값이다)
 GAP = "(중략)"
 # Qwen3-14B 토크나이저로 잰 값 (2026-12-02): 조각을 줄바꿈으로 이으면 1토큰, '\n(중략)\n' 은 5토큰이 는다.
 JOIN_TOKENS = 1
@@ -202,9 +206,8 @@ class BM25Retriever:
         rerank_min_score: float | None = RERANK_MIN_SCORE,
         vector: VectorIndex | None = None,
         vector_k: int = VECTOR_K,
+        rrf_weights: tuple[float, float] = RRF_WEIGHTS,
     ) -> None:
-        if vector is not None and reranker is None:
-            raise ValueError("벡터 후보는 리랭커가 순서를 정할 때만 쓸 수 있습니다 (reranker 를 함께 주세요).")
         chunks: list[Chunk] = []
         for item in corpus:
             if isinstance(item, Page):
@@ -237,6 +240,7 @@ class BM25Retriever:
         self._by_id = {chunk.passage.chunk_id: i for i, chunk in enumerate(self._chunks)}
         self._vector = vector
         self._vector_k = vector_k
+        self._rrf_weights = rrf_weights
         if vector is not None:
             # 임베딩 본문은 색인 본문이다. payload 는 출처 · 본문 · 청크 파일 필드이고, 문서 정보(doc_type · metadata)와
             # split 은 넣지 않는다 (PR #19 계약, 규칙 3. vector.py 가 한 번 더 막는다).
@@ -286,21 +290,23 @@ class BM25Retriever:
             return []
 
         scores = self._index.get_scores(tokens)
-        ranked = sorted(
+        bm25_ranked = sorted(
             (i for i, score in enumerate(scores) if score > 0),
             key=lambda i: (-scores[i], self._chunks[i].passage.chunk_id),
         )[:max(CANDIDATES, 2 * k)]
-        if self._vector is not None:
-            ranked += self._vector_candidates(query, set(ranked))
-        if not ranked:
+        vector_ranked = self._vector_ranking(query) if self._vector is not None else []
+        if not bm25_ranked and not vector_ranked:
             return []  # 근거가 없으면 빈 리스트 (리랭커를 부르지 않는다)
-        if self._reranker is None:
-            candidates = [(self._chunks[i], float(scores[i])) for i in ranked]
-        else:
-            candidates = self._rerank(query, ranked)
+
+        if self._reranker is not None:  # 리랭커 켬: BM25 후보 뒤에 벡터 후보를 붙여 리랭커가 순서를 정한다
+            candidates = self._rerank(query, list(dict.fromkeys(bm25_ranked + vector_ranked)))
             if not candidates:
                 log.info("근거 없음: 리랭커 점수가 모두 %s 미만 (%r)", self._rerank_min_score, query)
                 return []
+        elif vector_ranked:  # 리랭커 끔 + 벡터 켬: RRF 로 두 순위를 섞는다
+            candidates = self._rrf(bm25_ranked, vector_ranked)
+        else:  # BM25 만
+            candidates = [(self._chunks[i], float(scores[i])) for i in bm25_ranked]
 
         passages: list[Passage] = []
         used: set[str] = set()
@@ -328,17 +334,25 @@ class BM25Retriever:
 
         return [p.model_copy(update={"rank": rank}) for rank, p in enumerate(passages, start=1)]
 
-    def _vector_candidates(self, query: str, seen: set[int]) -> list[int]:
-        """벡터 상위 vector_k 개 중 BM25 후보에 없는 청크 번호 (벡터 순서)."""
-        added = []
+    def _vector_ranking(self, query: str) -> list[int]:
+        """벡터 상위 vector_k 개의 청크 번호 (벡터 순서)."""
+        ranked = []
         for chunk_id in self._vector.search(query, self._vector_k):
             i = self._by_id.get(chunk_id)
             if i is None:
                 raise RetrievalError(f"벡터 색인에 지금 청크에 없는 chunk_id 가 있습니다: {chunk_id}")
-            if i not in seen:
-                seen.add(i)
-                added.append(i)
-        return added
+            ranked.append(i)
+        return list(dict.fromkeys(ranked))
+
+    def _rrf(self, bm25_ranked: list[int], vector_ranked: list[int]) -> list[tuple[Chunk, float]]:
+        """RRF: 순위마다 비율 / (RRF_K + 순위) 를 더한 점수 내림차순. 같은 점수는 BM25 후보가 먼저 (정렬이 안정적이다)."""
+        bm25_weight, vector_weight = self._rrf_weights
+        fused: dict[int, float] = {}
+        for weight, ranked in ((bm25_weight, bm25_ranked), (vector_weight, vector_ranked)):
+            for rank, i in enumerate(ranked, start=1):
+                fused[i] = fused.get(i, 0.0) + weight / (RRF_K + rank)
+        order = sorted(fused, key=lambda i: -fused[i])
+        return [(self._chunks[i], fused[i]) for i in order]
 
     def _rerank(self, query: str, ranked: list[int]) -> list[tuple[Chunk, float]]:
         """BM25 후보(순위순 청크 번호)를 리랭커 점수 내림차순으로. 같은 점수는 BM25 순서를 지킨다 (정렬이 안정적이다).
