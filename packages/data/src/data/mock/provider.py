@@ -11,9 +11,8 @@ from . import fixture
 
 class MockDataProvider:
     def __init__(self) -> None:
-        self._pages = [Page(doc_id=d, source=s, page=p, text=t) for d, s, p, t in fixture.PAGES]
-        self._items = [QAItem(qid=q, split=sp, doc_id=d, source=s, pages=pg, question=qu, answer=a)
-                       for q, sp, d, s, pg, qu, a in fixture.ITEMS]
+        self._pages = [Page(doc_id=d, source=s, page=p, text=t, **fixture.DOCS[d]) for d, s, p, t in fixture.PAGES]
+        self._items = [QAItem(qid=q, split=sp, sources=src, question=qu, answer=a) for q, sp, src, qu, a in fixture.ITEMS]
         validate_split({s: self.load_items(s) for s in ("train", "dev", "final")})
 
     def prepare(self) -> dict:
@@ -31,11 +30,12 @@ class MockDataProvider:
     def gold_passages(self, item: QAItem) -> list[Passage]:
         pages = {(p.doc_id, p.page): p for p in self._pages}
         out = []
-        for pg in item.pages:
-            p = pages.get((item.doc_id, pg))
-            if p is None:
-                raise DataValidationError(f"qid={item.qid}: {item.source} {pg}쪽이 코퍼스에 없습니다")
-            out.append(Passage(chunk_id=f"{item.doc_id}-p{pg}-full", doc_id=item.doc_id, source=item.source, page=pg, text=p.text))
+        for sc in item.sources:  # 근거 문서·쪽을 sources 순서대로
+            for pg in sc["pages"]:
+                p = pages.get((sc["doc_id"], pg))
+                if p is None:
+                    raise DataValidationError(f"qid={item.qid}: {sc['doc']} {pg}쪽이 코퍼스에 없습니다")
+                out.append(Passage(chunk_id=f"{sc['doc_id']}-p{pg}-full", doc_id=sc["doc_id"], source=sc["doc"], page=pg, text=p.text))
         return out
 
     def load_preference_pairs(self) -> list[PreferencePair]:
