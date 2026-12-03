@@ -147,7 +147,7 @@ class GenerationResult(_Strict):
     dropped_passages: list[str] = []  # 입력 한도 때문에 빠진 chunk_id
     truncated_passages: list[str] = []  # 입력 한도에 맞추려고 앞부분만 넣은 지문의 chunk_id
     messages: list[dict]  # 모델에 보낸 실제 입력 (system, user)
-    input_tokens: int = Field(le=MAX_INPUT_TOKENS)  # 채팅 템플릿 포함 실제 입력 토큰 수 (≤ 1,792)
+    input_tokens: int = Field(le=MAX_INPUT_TOKENS)  # 채팅 템플릿 포함 실제 입력 토큰 수 (≤ MAX_INPUT_TOKENS)
     latency_ms: float  # 모델 호출 시간
 
 
