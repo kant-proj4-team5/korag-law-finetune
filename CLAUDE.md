@@ -120,7 +120,7 @@ PR 은 리뷰어가 코드를 열기 전에 무엇을 왜 바꿨는지 알 수 �
 - `uv` workspace. 루트에서 한 번만 `uv sync` 한다. 모듈 폴더에서 `uv init` 을 하지 않는다. Python 버전은 목업 PR 의 `pyproject.toml` 이 정한다 (튜터 FastAPI 예제는 3.11).
 - Windows · macOS 를 함께 쓴다. 경로는 `pathlib`, 파일은 UTF-8 · LF. 한글 Windows 콘솔에서 출력이 깨지면 `PYTHONUTF8=1`.
 - 설정(토큰 · Endpoint 주소 · 모델명)은 환경변수로 읽는다. 모듈은 `.env` 를 직접 읽지 않고, `app/` 이 시작할 때 읽는다.
-- 서비스 환경변수(목록 원본은 `.env.example`): `MODEL_VERSION`(mock · base · sft · dpo), `HF_TOKEN`(teamNN-call 값), `BASE_ENDPOINT_URL` · `BASE_MODEL_NAME`(`qwen3-14b-base`), `SFT_ENDPOINT_URL` · `SFT_MODEL_NAME`(배포 후 튜터 회신 값), `LANGFUSE_ENABLED` · `LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` · `LANGFUSE_HOST`. 최종 평가에서 기본 · 학습 모델을 둘 다 부르므로 Endpoint 주소와 모델명을 두 벌 둔다.
+- 서비스 환경변수(목록 원본은 `.env.example`): `MODEL_VERSION`(mock · base · sft · dpo), `HF_TOKEN`(teamNN-call 값), `BASE_ENDPOINT_URL` · `BASE_MODEL_NAME`(`qwen3-14b-base`), `SFT_ENDPOINT_URL` · `SFT_MODEL_NAME`(배포 후 튜터 회신 값), `LANGFUSE_ENABLED` · `LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` · `LANGFUSE_BASE_URL`. 최종 평가에서 기본 · 학습 모델을 둘 다 부르므로 Endpoint 주소와 모델명을 두 벌 둔다.
 
 ```powershell
 uv sync
