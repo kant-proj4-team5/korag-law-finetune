@@ -7,8 +7,7 @@ from .mock.provider import MockDataProvider
 
 
 def create_data_provider() -> DataProvider:
-    # TODO: common 의 QAItem 이 `sources` 형식으로 바뀌고 prepare() 산출물이 준비되면 KoRAGDataProvider() 로 바꾼다.
-    return MockDataProvider()
+    return KoRAGDataProvider()  # 목업이 필요하면 MockDataProvider() (테스트용)
 
 
 __all__ = ["KoRAGDataProvider", "MockDataProvider", "create_data_provider"]
