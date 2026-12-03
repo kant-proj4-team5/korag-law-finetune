@@ -67,7 +67,7 @@ code{font-size:.9em;background:var(--panel);border:1px solid var(--rule);border-
       <tr><td>5 넘기기</td><td>지문 조립 (1,200토큰 안)</td><td>같은 조문 조각은 합쳐 3장으로</td></tr>
     </tbody>
   </table></div>
-  <p class="note">켜는 법: 환경변수 <code>RETRIEVAL_MODE=hybrid</code> (기본 <code>bm25</code> 는 1단계와 5단계만).</p>
+  <p class="note">켜는 법: <code>.env</code> 에 <code>RETRIEVAL_VECTOR=true</code> · <code>RETRIEVAL_RERANK=true</code> (둘 다 비우면 BM25 만, 1단계와 5단계만). 시연 때 <code>RETRIEVAL_RERANK=false</code> 로 리랭커만 끄면 BM25 · 벡터 순위를 RRF 로 섞어 3 · 4단계를 건너뜁니다.</p>
 </div></section>
 
 <script>

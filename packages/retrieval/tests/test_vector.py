@@ -1,4 +1,4 @@
-"""벡터 후보(hybrid) 테스트. 가짜 벡터 색인 · 가짜 리랭커를 써서 torch · Qdrant 없이 돈다 (CI 에는 둘 다 없다)."""
+"""벡터 후보 · .env 검색 옵션 테스트. 가짜 벡터 색인 · 가짜 리랭커를 써서 torch · Qdrant 없이 돈다 (CI 에는 둘 다 없다)."""
 
 import json
 import sys
@@ -8,7 +8,7 @@ import pytest
 
 from common.errors import IndexNotReadyError, RetrievalError
 from common.types import Page
-from retrieval import MODE_ENV, create_retriever, retrieval_mode
+from retrieval import RERANK_ENV, VECTOR_ENV, create_retriever, env_option
 from retrieval.bm25 import BM25Retriever, row_chunk
 from retrieval.vector import FORBIDDEN_PAYLOAD, QdrantVectorIndex, payload_sha1, text_sha1
 
@@ -66,9 +66,18 @@ def test_vector_respects_vector_k():
     assert "d_c" not in [p.doc_id for p in res]
 
 
-def test_vector_requires_reranker():
-    with pytest.raises(ValueError):
-        BM25Retriever(chunks(), vector=FakeVector([]))
+def test_vector_without_reranker_mixes_ranks_with_rrf():
+    # BM25 순위: d_a, d_b (d_c 는 BM25 점수 0) / 벡터 순위: d_c, d_a
+    # RRF 1:1 → d_a = 1/61 + 1/62, d_c = 1/61, d_b = 1/62
+    res = BM25Retriever(chunks(), vector=FakeVector(["d_c#0003", "d_a#0001"])).retrieve("보증금 반환", 3)
+    assert [p.doc_id for p in res] == ["d_a", "d_c", "d_b"]
+    assert res[0].score == pytest.approx(1 / 61 + 1 / 62) and res[1].score == pytest.approx(1 / 61)
+
+
+@pytest.mark.parametrize(("weights", "order"), [((1.0, 0.0), ["d_a", "d_b", "d_c"]), ((0.0, 1.0), ["d_c", "d_a", "d_b"])])
+def test_rrf_weights_set_bm25_and_vector_share(weights, order):
+    r = BM25Retriever(chunks(), vector=FakeVector(["d_c#0003", "d_a#0001"]), rrf_weights=weights)
+    assert [p.doc_id for p in r.retrieve("보증금 반환", 3)] == order
 
 
 def test_unknown_vector_chunk_is_retrieval_error():
@@ -203,27 +212,69 @@ def test_qdrant_sync_fills_payload_of_old_collection(monkeypatch):
     assert client.points[0].payload["text"] == "보증금"
 
 
-def test_mode_default_is_bm25_without_torch_or_qdrant(monkeypatch):
-    monkeypatch.delenv(MODE_ENV, raising=False)
-    monkeypatch.setitem(sys.modules, "sentence_transformers", None)
-    monkeypatch.setitem(sys.modules, "qdrant_client", None)
-    assert retrieval_mode() == "bm25"
-    r = create_retriever([Page(doc_id="a", source="a.pdf", page=1, text="보증금 반환")])
+PAGE = Page(doc_id="a", source="a.pdf", page=1, text="보증금 반환")
+
+
+@pytest.fixture
+def options(monkeypatch):
+    """.env 검색 옵션을 비운 상태에서 시작한다 (내 .env 값이 테스트에 섞이지 않게)."""
+    for name in (VECTOR_ENV, RERANK_ENV, "RETRIEVAL_MODE"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_options_default_is_bm25_without_torch_or_qdrant(options):
+    options.setitem(sys.modules, "sentence_transformers", None)
+    options.setitem(sys.modules, "qdrant_client", None)
+    r = create_retriever([PAGE])
     assert r._reranker is None and r._vector is None and r.retrieve("보증금", 1)
 
 
-def test_unknown_mode_is_index_not_ready(monkeypatch):
-    monkeypatch.setenv(MODE_ENV, "vector")
-    with pytest.raises(IndexNotReadyError):
-        create_retriever([Page(doc_id="a", source="a.pdf", page=1, text="보증금 반환")])
+def test_vector_on_rerank_off_loads_vector_only(options):
+    fake = FakeVector([])
+    options.setattr(QdrantVectorIndex, "from_env", classmethod(lambda cls, path=None: fake))
+    options.setitem(sys.modules, "sentence_transformers", None)  # 리랭커를 불러오면 실패할 상태
+    options.setenv(VECTOR_ENV, "true")
+    options.setenv(RERANK_ENV, "false")
+    r = create_retriever([PAGE])
+    assert r._vector is fake and r._reranker is None and r.retrieve("보증금", 1)
 
 
-def test_hybrid_without_packages_is_index_not_ready(monkeypatch):
-    monkeypatch.setenv(MODE_ENV, "hybrid")
-    monkeypatch.setitem(sys.modules, "sentence_transformers", None)
-    monkeypatch.setitem(sys.modules, "qdrant_client", None)
+@pytest.mark.parametrize("value", ["TRUE", " true ", "1", "on"])
+def test_option_accepts_true_spellings(options, value):
+    options.setenv(RERANK_ENV, value)
+    assert env_option(RERANK_ENV) is True
+
+
+def test_unknown_option_value_is_index_not_ready(options):
+    options.setenv(RERANK_ENV, "hybrid")
     with pytest.raises(IndexNotReadyError):
-        create_retriever([Page(doc_id="a", source="a.pdf", page=1, text="보증금 반환")])
+        create_retriever([PAGE])
+
+
+@pytest.mark.parametrize("old", ["hybrid", "rerank"])
+def test_old_mode_option_is_index_not_ready(options, old):
+    """예전 RETRIEVAL_MODE 로 벡터 · 리랭커를 켰던 사람은 조용히 BM25 로 돌지 않고 바꾸라고 알린다."""
+    options.setenv("RETRIEVAL_MODE", old)
+    with pytest.raises(IndexNotReadyError, match="RETRIEVAL_VECTOR"):
+        create_retriever([PAGE])
+
+
+def test_old_mode_bm25_from_env_example_still_runs(options):
+    """팀 .env.example 의 RETRIEVAL_MODE=bm25 를 복사해 둔 사람도 서버가 뜬다 (기본과 같은 BM25)."""
+    options.setenv("RETRIEVAL_MODE", "bm25")
+    options.setitem(sys.modules, "sentence_transformers", None)
+    options.setitem(sys.modules, "qdrant_client", None)
+    r = create_retriever([PAGE])
+    assert r._reranker is None and r._vector is None and r.retrieve("보증금", 1)
+
+
+def test_vector_on_without_packages_is_index_not_ready(options):
+    options.setenv(VECTOR_ENV, "true")
+    options.setitem(sys.modules, "sentence_transformers", None)
+    options.setitem(sys.modules, "qdrant_client", None)
+    with pytest.raises(IndexNotReadyError):
+        create_retriever([PAGE])
 
 
 def test_qdrant_search_is_exact(monkeypatch):
