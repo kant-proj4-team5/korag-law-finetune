@@ -69,6 +69,7 @@ docker compose down                    # 중지
 
 - 산출물은 호스트의 `artifacts/` 에 그대로 남습니다 (컨테이너와 공유).
 - `.env` 를 고치면 `docker compose up -d` 로 다시 띄웁니다. `.env` 값 뒤에는 주석(`#`)을 붙이지 않습니다.
+- api(8000)와 벡터 검색용 Qdrant(6333, `docker compose --profile qdrant up` 일 때만 뜸)는 내 PC 에서만 열립니다 (`127.0.0.1`, Qdrant 는 `::1` 도). 같은 네트워크의 다른 기기에서 시연 화면을 열어야 하면 `docker-compose.yml` 의 api `ports` 를 바꿉니다.
 - 의존성(`pyproject.toml` · `uv.lock`)이 바뀌면 `--build` 로 이미지를 다시 만듭니다 (`--watch` 는 자동으로 합니다).
 - 에디터 자동완성이 필요하면 로컬에서도 `uv sync` 를 해 둡니다. 컨테이너 안 패키지는 에디터가 보지 못합니다.
 - api 는 처음 뜰 때 Hugging Face 에서 토크나이저를 한 번 내려받습니다 (네트워크 필요).

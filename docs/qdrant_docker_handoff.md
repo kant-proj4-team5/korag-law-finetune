@@ -1,5 +1,7 @@
 # 승규 님께: Docker 에서 하이브리드 검색을 쓰기 위한 수정 부탁
 
+> 2026-12-04 덧붙임: 이 문서는 요청 당시의 안입니다. 실제 설정은 `docker-compose.yml` · `.env.example` 을 따릅니다. Qdrant 는 `docker compose --profile qdrant up` 일 때만 뜨고, 포트는 내 PC 에서만(`127.0.0.1` · `::1`) 열립니다.
+
 안녕하세요, 검색 담당 최선영입니다.
 팀에서 Qdrant 를 Docker 로 쓰기로 해서, 지금 Docker 구성에서 무엇이 막혀 있는지 하나씩 확인해 봤습니다.
 `docker-compose.yml` · `.env.example` 은 승규 님 담당 파일이라 제가 직접 고치지 않고 정리해서 넘겨 드립니다.
