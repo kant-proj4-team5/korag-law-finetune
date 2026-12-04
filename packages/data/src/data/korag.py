@@ -153,6 +153,9 @@ class KoRAGDataProvider:
                     is_exception = str(row.get("question_type", "")).startswith(_EXCEPTION_PREFIX)
                     if not reason and not sources and not is_exception:
                         reason = "sources 가 비어 있음"
+                    # 계약(#43)은 빈 sources 를 train 에만 허용한다. dev/final 허용 여부는 팀 결정 대기
+                    if not reason and not sources and split != "train":
+                        reason = "근거 문서 없는 예외 문항은 train 에만 둔다 (dev/final 은 팀 결정 대기)"
                     gold_chunks: list[dict] = []
                     if not reason:
                         gold_chunks, reason = _gold_chunks(row, folder, name2id, doc_folder, n_pages)
