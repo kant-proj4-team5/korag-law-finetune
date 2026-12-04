@@ -1303,9 +1303,9 @@
   },
   {
    "path": "artifacts/eval/judge_{stage}.csv",
-   "producer": "evaluation.make_sheet → 사람이 Y/N",
-   "consumer": "evaluation.compare, check-deliverables",
-   "schema": "{qid, ..., {version}_{기준}}"
+   "producer": "evaluation.compare (판정자 시트 · 합의를 합쳐 가림을 푼 판정)",
+   "consumer": "check-deliverables",
+   "schema": "{qid, ..., {version}_{기준}: Y · N · -(해당 없음)}"
   }
  ],
  "http": [
