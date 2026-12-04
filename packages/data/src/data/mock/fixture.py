@@ -53,6 +53,22 @@ ITEMS = [
      "출장 여비 정산은 어떻게 하나요?", "복귀 후 5일 이내에 영수증을 첨부하여 정산합니다."),
 ]
 
+
+def _chunk(doc_id: str, page: int, *evidence: tuple[str, str]) -> dict:
+    """목업 청크 하나 (골든 contexts 한 항목 = GoldChunk 와 같은 형식). 목업 청크는 한 쪽 전체이고, evidence 는 (조 번호, 쪽 본문에 있는 문장)."""
+    _, source, _, text = next(r for r in PAGES if r[0] == doc_id and r[2] == page)
+    return {"doc_id": doc_id, "doc": source, "pages": [page], "chunk_id": f"{doc_id}-chunk-{page}", "chunk_text": text,
+            "evidence": [{"article": a, "text": t} for a, t in evidence]}
+
+
+# 학습 문항(train 4개 모두)의 학습 입력 청크 = QAItem.gold_chunks. 선호쌍 근거 문장(preference_pairs.example.jsonl)도 이 청크 본문에 있다.
+GOLD_CHUNKS = {
+    "m-tr-1": [_chunk("doc-equip", 1, ("제2조", "장비는 반출 신청서를 낸 뒤 관리자의 확인을 받아야 외부로 가져갈 수 있다."))],
+    "m-tr-2": [_chunk("doc-equip", 2, ("제3조", "반출한 장비는 반출일로부터 7일 이내에 반납하여야 한다."))],
+    "m-tr-3": [_chunk("doc-fund", 1, ("제1조", "연구비는 과제 종료일로부터 30일 이내에 정산하여야 한다."))],
+    "m-tr-4": [_chunk("doc-fund", 1, ("제2조", "1회 50만원 이상 지출은 견적서 2부를 첨부하여야 한다."))],
+}
+
 # 선호쌍 형식 예시 (가상) = packages/data/preference_pairs.example.jsonl 과 같은 내용 (한 곳에서만 관리)
 import json as _json
 from pathlib import Path as _Path
