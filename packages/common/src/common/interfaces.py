@@ -29,7 +29,7 @@ class DataProvider(Protocol):
         """학습 전에 고정한 평가 문항 (dev: 개발 비교, final: 최종 평가). 매번 같은 목록·순서."""
 
     def gold_passages(self, item: QAItem) -> list[Passage]:
-        """문항의 지정 원문(근거 페이지). 개발 비교와 SFT 입력에 쓴다."""
+        """문항의 지정 원문(근거 페이지). 개발 비교(평가 1단계)와 누수 검사에 쓴다. 학습(SFT · DPO) 입력은 QAItem.gold_chunks 다."""
 
     def load_preference_pairs(self) -> list[PreferencePair]:
         """선호쌍. common.checks.validate_preference_pairs 를 통과한 것만 돌려준다."""

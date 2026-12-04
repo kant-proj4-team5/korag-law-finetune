@@ -23,17 +23,21 @@
     "Page",
     "DocMetadata",
     "QAItem",
+    "GoldChunk",
+    "Evidence",
     "PreferencePair",
     "Passage",
     "Split",
     "Stage"
    ],
    "rules": [
-    "같은 문서의 문항은 한 split 에만 (common.checks.validate_split)",
+    "같은 문서의 문항은 한 split 에만. gold_chunks 의 청크 문서(오답 청크 포함)도 센다 (common.checks.validate_split)",
     "평가 문항(dev·final)은 학습 전에 고정하고 매번 같은 목록·순서로 돌려준다",
-    "선호쌍은 common.checks.validate_preference_pairs 를 통과해야 한다 (3쌍 이상, 학습 문항, 원문 근거)",
+    "선호쌍은 common.checks.validate_preference_pairs 를 통과해야 한다 (3쌍 이상, 학습 문항, 근거 문장이 학습 입력(gold_chunks, 없으면 근거 쪽)에 있음)",
     "코퍼스에는 질문·정답을 넣지 않는다. 버린 문항은 이유와 함께 남긴다",
-    "Page 의 doc_type·metadata 는 문서 목록(law_doc_manifest.jsonl)과 같은 구조. 같은 문서의 쪽은 같은 값, 모르면 None (빈 문자열 금지)"
+    "Page 의 doc_type·metadata 는 문서 목록(law_doc_manifest.jsonl)과 같은 구조. 같은 문서의 쪽은 같은 값, 모르면 None (빈 문자열 금지)",
+    "QAItem.gold_chunks 는 골든데이터셋 contexts 를 옮긴다. evidence 가 있으면 근거 청크(문서는 sources 안, 근거 문장은 청크 본문에 그대로), 비면 일부러 넣은 오답 청크",
+    "sources 빈 목록은 근거 문서가 없는 train 예외 문항만 (dev · final 은 sources 필수)"
    ],
    "api_detail": [
     {
@@ -64,7 +68,7 @@
     {
      "path": "common.interfaces.DataProvider",
      "sig": "gold_passages(self, item: QAItem) -> list[Passage]",
-     "doc": "문항의 지정 원문(근거 페이지). 개발 비교와 SFT 입력에 쓴다."
+     "doc": "문항의 지정 원문(근거 페이지). 개발 비교(평가 1단계)와 누수 검사에 쓴다. 학습(SFT · DPO) 입력은 QAItem.gold_chunks 다."
     },
     {
      "path": "common.interfaces.DataProvider",
@@ -91,7 +95,8 @@
     "점수 내림차순, rank 1부터, 최대 k개. 같은 입력이면 같은 chunk_id",
     "근거가 없으면 빈 리스트(실패 아님), 빈 질문은 RetrievalError, 코퍼스가 비면 IndexNotReadyError",
     "as_langchain(k) 는 같은 검색을 LangChain 검색기로 (Document.metadata = Passage 필드)",
-    "Page 의 doc_type·metadata 가 있으면 Passage 에 그대로 옮긴다. 단 metadata.parquet 은 검색 인덱스·프롬프트에 쓰지 않는다 (규칙 3)"
+    "Page 의 doc_type·metadata 가 있으면 Passage 에 그대로 옮긴다. 단 metadata.parquet 은 검색 인덱스·프롬프트에 쓰지 않는다 (규칙 3)",
+    "Passage.pages 에 지문이 걸친 쪽을 모두 넣는다. 이웃 청크를 합친 지문은 조각들의 쪽을 합친다 (page 는 첫 쪽)"
    ],
    "api_detail": [
     {
@@ -171,7 +176,7 @@
    ],
    "rules": [
     "사용자는 질문만 보낸다. 검색·생성·응답이 하나의 Langfuse trace 에",
-    "sources 는 실제로 모델 입력에 들어간 지문 기준",
+    "sources 는 실제로 모델 입력에 들어간 지문 기준. 쪽은 Passage 의 page 와 all_pages(→ Source.pages)",
     "예상한 실패는 status=error + error_code + HTTP 상태, 예상 못 한 예외는 app 이 500 QueryResponse 로",
     "검색 결과가 없으면 모델을 부르지 않고 status=no_context"
    ],
@@ -210,7 +215,8 @@
    "rules": [
     "고정 평가 문항 전체를 실행, 실패 문항도 status=error 로 남긴다",
     "final 은 검색을 한 번만 해 저장하고 모든 버전이 같은 지문·순서를 받는다",
-    "버전 간 입력이 다르면 비교표를 만들지 않는다. 판정 기준 2개 이상, 최종 20문항 이상 직접 대조"
+    "버전 간 입력이 다르면 비교표를 만들지 않는다. 판정 기준 2개 이상, 최종 20문항 이상 직접 대조",
+    "근거 쪽이 지문에 들었는지는 Passage.all_pages 로 본다 (첫 쪽 page 만 보지 않는다)"
    ],
    "api_detail": [
     {
@@ -325,12 +331,13 @@
    "label": "build-sft-data",
    "types": [
     "QAItem",
+    "GoldChunk",
     "PreferencePair"
    ],
    "via": "app.cli build-sft-data → artifacts/finetune/",
    "rules": [
     "train 문서만",
-    "입력은 generation.build_messages(질문, 지정 원문)"
+    "SFT · DPO 입력은 generation.build_messages(질문, gold_chunks 지문). 쪽 전체로 대신하지 않는다"
    ]
   },
   {
@@ -570,10 +577,104 @@
     }
    ]
   },
+  "Evidence": {
+   "kind": "model",
+   "group": "데이터",
+   "doc": "근거 청크 안에서 답의 근거가 되는 부분 하나.",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "article",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "근거 위치 (예: 제3조제1항제4호가목, 사례집은 안건 23-0013 회답)"
+    },
+    {
+     "name": "text",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "근거 문장. 청크 본문(chunk_text)에 그대로 있어야 한다 (공백 · 줄바꿈은 무시하고 비교)"
+    }
+   ]
+  },
+  "GoldChunk": {
+   "kind": "model",
+   "group": "데이터",
+   "doc": "골든데이터셋 문항의 학습 입력 청크 하나 (골든 jsonl 의 contexts 한 항목 = 청킹 파일의 청크 하나).\n\nevidence 가 있으면 답의 근거 청크, 비어 있으면 일부러 넣은 오답 청크다 (검색은 답이 없어도 지문을 가져오므로 그런 입력도 학습하게).",
+   "extra": "forbid",
+   "fields": [
+    {
+     "name": "doc_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "문서 id"
+    },
+    {
+     "name": "doc",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "PDF 파일명"
+    },
+    {
+     "name": "pages",
+     "type": "list[int]",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "청크가 걸친 쪽 (1부터, 오름차순 · 중복 없이 정리)"
+    },
+    {
+     "name": "chunk_id",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "청크 id (청킹 파일의 chunk_id)"
+    },
+    {
+     "name": "chunk_text",
+     "type": "str",
+     "required": true,
+     "default": null,
+     "constraints": [
+      "최소 길이 1"
+     ],
+     "doc": "청크 본문"
+    },
+    {
+     "name": "evidence",
+     "type": "list[Evidence]",
+     "required": false,
+     "default": "[]",
+     "constraints": [],
+     "doc": "근거 문장. 빈 목록 = 일부러 넣은 오답 청크"
+    }
+   ]
+  },
   "QAItem": {
    "kind": "model",
    "group": "데이터",
-   "doc": "질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.\n\n근거는 sources 목록이다 (골든데이터셋의 sources 와 같은 형식). 문서가 여러 개일 수 있고 문서마다 쪽이 여러 개일 수 있다.",
+   "doc": "질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.\n\n근거는 sources 목록이다 (골든데이터셋의 sources 와 같은 형식). 문서가 여러 개일 수 있고 문서마다 쪽이 여러 개일 수 있다.\n근거 문서가 없는 예외 문항(범위 밖 등)은 sources 가 빈 목록이고 train 에만 둔다.\n학습(SFT · DPO) 입력은 gold_chunks 다 (쪽 전체로 대신하지 않는다). 평가 1단계(dev)는 지금처럼 sources 쪽 본문(gold_passages)을 쓴다.",
    "extra": "forbid",
    "fields": [
     {
@@ -599,10 +700,8 @@
      "type": "list[dict]",
      "required": true,
      "default": null,
-     "constraints": [
-      "최소 길이 1"
-     ],
-     "doc": "근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]"
+     "constraints": [],
+     "doc": "근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]. 빈 목록 = 근거 문서가 없는 예외 문항 (train 만)"
     },
     {
      "name": "question",
@@ -623,13 +722,21 @@
       "최소 길이 1"
      ],
      "doc": "참고 답변 (모델 입력 금지)"
+    },
+    {
+     "name": "gold_chunks",
+     "type": "list[GoldChunk]",
+     "required": false,
+     "default": "[]",
+     "constraints": [],
+     "doc": "학습 입력 청크 (골든데이터셋 contexts). 근거 청크 + 일부러 넣은 오답 청크(evidence 빈 목록)"
     }
    ]
   },
   "PreferencePair": {
    "kind": "model",
    "group": "데이터",
-   "doc": "선호쌍 한 건 (팀당 3쌍 이상 필수, 학습 문항으로만).",
+   "doc": "선호쌍 한 건 (팀당 3쌍 이상 필수, 학습 문항으로만). DPO 프롬프트는 SFT 와 같은 학습 입력(그 문항의 gold_chunks)으로 만든다.",
    "extra": "forbid",
    "fields": [
     {
@@ -690,7 +797,7 @@
      "constraints": [
       "최소 길이 1"
      ],
-     "doc": "판단 근거가 된 원문 문장 (PDF 에 실제로 있는 문장)"
+     "doc": "판단 근거가 된 원문 문장. 그 문항의 학습 입력에 실제로 있어야 한다 (gold_chunks 가 있으면 청크 본문, 없으면 근거 쪽 원문)"
     }
    ]
   },
@@ -734,7 +841,15 @@
      "constraints": [
       "≥ 1"
      ],
-     "doc": "1부터"
+     "doc": "1부터. 여러 쪽에 걸친 지문은 첫 쪽"
+    },
+    {
+     "name": "pages",
+     "type": "list[int]",
+     "required": false,
+     "default": "[]",
+     "constraints": [],
+     "doc": "지문이 걸친 쪽 전부 (1부터, 오름차순). 합친 지문은 모든 조각의 쪽. 비어 있으면 page 한 쪽으로 본다 (읽을 때는 all_pages)"
     },
     {
      "name": "text",
@@ -903,7 +1018,15 @@
      "required": true,
      "default": null,
      "constraints": [],
-     "doc": "1부터"
+     "doc": "1부터. 여러 쪽에 걸친 지문은 첫 쪽"
+    },
+    {
+     "name": "pages",
+     "type": "list[int]",
+     "required": false,
+     "default": "[]",
+     "constraints": [],
+     "doc": "지문이 걸친 쪽 전부 (Passage.all_pages 를 그대로). 비어 있으면 page 한 쪽으로 본다"
     },
     {
      "name": "chunk_id",
@@ -1376,6 +1499,9 @@
     {
      "source": "출입국관리법_시행규칙.pdf",
      "page": 22,
+     "pages": [
+      22
+     ],
      "chunk_id": "(검색 청크 id)"
     }
    ],
