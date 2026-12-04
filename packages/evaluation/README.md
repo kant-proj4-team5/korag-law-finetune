@@ -94,7 +94,7 @@ uv run python -m evaluation.question_types --stage dev          # (선택) dev_q
 uv run python -m app.cli eval-compare --stage dev               # report_dev.md, judge_dev.csv (가림 해제)
 ```
 
-개발 문항 base · sft 실행은 GPU 가 필요해 Colab 에서 한다. 노트북 · 업로드 스크립트는 `notebooks/yps/`, 순서와 맞출 것은 `notebooks/yps/테스트_규칙.md`.
+개발 문항 base · sft 실행은 GPU 가 필요해 Colab 에서 한다. Colab 노트북과 업로드 스크립트는 별도 PR 로 올린다.
 Colab 실행 폴더를 내려받아 `ARTIFACTS_DIR` 로 지정하면 위의 `eval-sheet` · `eval-compare` 를 그대로 쓴다.
 
 해당 기준 시트 칸: 모델 답을 보기 전에 문항마다 `applies_<기준>` 을 Y(해당) / N(해당 없음)으로 채운다. 판정자 전원이 같은 값을 쓴다.
