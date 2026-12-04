@@ -200,6 +200,7 @@ uv run python -m app.cli check-deliverables</pre></div>
           <li><b>근거가 없으면 빈 리스트</b> (실패가 아님). 서비스가 "근거 없음"으로 안내합니다.</li>
           <li>빈 질문은 <code>RetrievalError</code>, 검색할 페이지가 없으면 <code>IndexNotReadyError</code>.</li>
           <li>입력은 <b>질문만</b>. 정답이나 판정 정보를 검색어에 섞지 않습니다.</li>
+          <li><b>여러 쪽에 걸친 지문은 <code>pages</code>에 쪽을 모두</b> 넣습니다. 이웃 청크를 합친 지문은 조각들의 쪽을 합칩니다 (<code>page</code>는 첫 쪽). 서비스 출처와 평가의 근거 쪽 확인이 이 값을 씁니다.</li>
         </ul>
       </div>
       <div class="box-free">
@@ -303,7 +304,7 @@ MODEL_VERSION=base  → /docs 에서 질문 (STEP 2)</pre></div>
         <h3>꼭 지킬 것</h3>
         <ul class="plain">
           <li>사용자 입력은 <b>질문 하나</b> (1~500자). 모르는 필드는 422.</li>
-          <li><b>출처(<code>sources</code>)는 실제로 모델 입력에 들어간 지문</b> 기준 (검색 결과 전체가 아님).</li>
+          <li><b>출처(<code>sources</code>)는 실제로 모델 입력에 들어간 지문</b> 기준 (검색 결과 전체가 아님). 쪽은 지문의 <code>page</code>와 <code>all_pages</code>(→ <code>pages</code>)를 그대로 씁니다.</li>
           <li>검색 결과가 없으면 <b>모델을 부르지 않고</b> <code>status=no_context</code>.</li>
           <li>예상한 실패는 <code>status=error</code> + <code>error_code</code> + 맞는 HTTP 상태로 돌려줍니다 (아래 표).</li>
           <li><b>한 질문 = 한 trace</b>: 모델 버전, 실제 입력, 답변, 처리 시간, 오류가 같은 기록에 남아야 합니다.</li>
@@ -363,6 +364,7 @@ LANGFUSE_ENABLED=1 로 질문 한 건 → Langfuse 에서 같은 trace 확인</p
         <ul class="plain">
           <li>고정 문항을 <b>하나도 건너뛰지 않습니다.</b> 실패한 문항도 이유와 함께 남기고 <b>분모에 넣습니다.</b></li>
           <li>최종 평가는 문항마다 <b>검색을 한 번만</b> 하고, 모든 버전이 <b>같은 지문을 같은 순서로</b> 받습니다.</li>
+          <li>근거 쪽이 지문에 들었는지는 <code>Passage.all_pages</code>로 봅니다 (첫 쪽 <code>page</code>만 보면 여러 쪽에 걸친 지문의 근거를 놓칩니다).</li>
           <li>검색기나 페이지가 바뀌면 예전 검색 결과를 쓰지 않습니다 (지금 코드가 멈춰서 알려줌).</li>
           <li>버전끼리 실제 입력이 다르면 <b>비교표를 만들지 않습니다.</b></li>
           <li>정답은 판정용으로만 결과 파일에 함께 적습니다 (모델 입력 금지).</li>
@@ -404,7 +406,7 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
           <tr><td class="mono">QAItem</td><td>문항 한 건 (질문, 근거 <code>sources</code>(문서 id·파일명·쪽 목록, 근거 문서가 없는 train 예외 문항은 빈 목록), 학습 입력 청크 <code>gold_chunks</code>, 정답, split). <b>정답은 모델 입력 금지</b></td><td>데이터 → 평가 · 파인튜닝</td></tr>
           <tr><td class="mono">GoldChunk · Evidence</td><td>학습 입력 청크 한 개 (문서, 쪽, 청크 id·본문, 근거 <code>evidence</code>(조항·문장)). <code>evidence</code>가 비면 일부러 넣은 오답 청크</td><td>데이터 → 파인튜닝</td></tr>
           <tr><td class="mono">PreferencePair</td><td>선호쌍 (질문, 좋은 답, 나쁜 답, 이유, 근거 문장). 근거 문장은 그 문항의 학습 입력(청크 본문)에 있어야 하고, DPO 프롬프트도 SFT 와 같은 청크 지문으로 만듭니다</td><td>데이터 → 파인튜닝</td></tr>
-          <tr><td class="mono">Passage</td><td>모델에 줄 지문 한 건 (지문 id, 출처, 본문, 점수, 순위, 문서 종류·문서 정보)</td><td>검색 · 데이터 → 생성</td></tr>
+          <tr><td class="mono">Passage</td><td>모델에 줄 지문 한 건 (지문 id, 출처, 쪽(<code>page</code> 첫 쪽 · <code>pages</code> 걸친 쪽 전부), 본문, 점수, 순위, 문서 종류·문서 정보)</td><td>검색 · 데이터 → 생성</td></tr>
           <tr><td class="mono">DocMetadata</td><td>문서(PDF) 한 개의 출처·파일 정보 (parquet 출처, PDF 안의 정보). <code>Page</code>·<code>Passage</code> 의 <code>metadata</code>. <b>parquet 정보는 검색 인덱스·프롬프트에 쓰지 않습니다</b></td><td>데이터 → 검색 → 생성 · 서비스</td></tr>
           <tr><td class="mono">GenerationResult</td><td>답변 + 실제로 넣은 지문 + 뺀·자른 지문 + 실제 입력 + 입력 토큰 수</td><td>생성 → 서비스 · 평가</td></tr>
           <tr><td class="mono">QueryRequest</td><td>사용자 질문 (1~500자)</td><td>사용자 → 서비스</td></tr>
@@ -451,6 +453,7 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
   "doc_id": "59532f8b",
   "source": "출입국관리법_시행규칙.pdf",
   "page": 22,
+  "pages": [22],
   "text": "②출입국관리공무원은 미수교국가의 …",
   "score": 12.4,
   "rank": 1
@@ -461,7 +464,7 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
   "status": "answered",
   "answer": "(모델 답변)",
   "sources": [{"source": "출입국관리법_시행규칙.pdf",
-               "page": 22, "chunk_id": "59532f8b-p22-c0"}],
+               "page": 22, "pages": [22], "chunk_id": "59532f8b-p22-c0"}],
   "model_version": "sft",
   "latency_ms": 2550.0,
   "trace_id": "(Langfuse trace id)",
