@@ -71,9 +71,10 @@ def _judged_final() -> tuple[int, str]:
 
     with path.open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
-    yn = lambda r, v, c: (r.get(f"{v}_{c}") or "").strip().upper() in ("Y", "N")  # noqa: E731  Y/N 만 판정으로 인정
-    n = sum(all(yn(r, v, c) for v in ("base", "sft") for c in CRITERIA) for r in rows)
-    return n, f"base·sft 모두 Y/N 으로 판정한 문항 {n}개"
+    # 평가 모듈은 그 문항에 해당하지 않는 기준(applies=N)을 '-' 로 적는다. 빈칸(판정 전)만 판정하지 않은 것으로 본다
+    done = lambda r, v, c: (r.get(f"{v}_{c}") or "").strip().upper() in ("Y", "N", "-")  # noqa: E731
+    n = sum(all(done(r, v, c) for v in ("base", "sft") for c in CRITERIA) for r in rows)
+    return n, f"base·sft 모두 판정을 끝낸 문항 {n}개 (해당 없는 기준 '-' 포함)"
 
 
 def check_all() -> list[Check]:

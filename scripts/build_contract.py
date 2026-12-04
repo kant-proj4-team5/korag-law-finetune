@@ -109,7 +109,7 @@ FILES = [
     ("artifacts/finetune/submission.json, restore_record.json", "sft_colab.ipynb", "check-deliverables", "{sha, ...}, {match, ...}"),
     ("artifacts/eval/final_contexts.jsonl", "evaluation (처음 한 번)", "evaluation (모든 버전)", "{qid, top_k, passages[]}"),
     ("artifacts/eval/{stage}_{version}.jsonl", "evaluation.run", "evaluation.make_sheet, compare", "{qid, status, retrieved_ids, ...}"),
-    ("artifacts/eval/judge_{stage}.csv", "evaluation.make_sheet → 사람이 Y/N", "evaluation.compare, check-deliverables", "{qid, ..., {version}_{기준}}"),
+    ("artifacts/eval/judge_{stage}.csv", "evaluation.compare (판정자 시트 · 합의를 합쳐 가림을 푼 판정)", "check-deliverables", "{qid, ..., {version}_{기준}: Y · N · -(해당 없음)}"),
 ]
 
 ENV = [

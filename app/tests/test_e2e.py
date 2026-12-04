@@ -96,3 +96,26 @@ def test_deliverables_do_not_report_false_done(monkeypatch, isolated_artifacts):
     assert got["검색 실제 구현"] is False  # 코퍼스가 없으면 구현 여부를 확인할 수 없음
     assert got["개발 문항 기본 모델 답변"] is False  # 전부 실패한 실행은 완료가 아님
     assert got["새 Colab 에서 제출 SHA 로 복원, 답변 일치"] is False  # 복원한 SHA ≠ 제출 SHA
+
+
+def test_deliverables_count_not_applicable_criteria_as_judged(isolated_artifacts):
+    """최종 직접 판정 수: 해당 없는 기준('-')이 있어도 판정을 끝낸 문항으로 세고, 빈칸(판정 전)이 있으면 세지 않는다."""
+    import csv
+
+    from common.constants import MIN_FINAL_JUDGED
+    from evaluation import CRITERIA
+
+    first, second = list(CRITERIA)[:2]
+    cols = [f"{v}_{c}" for v in ("base", "sft") for c in CRITERIA]
+    rows = [dict.fromkeys(cols, "Y") for _ in range(MIN_FINAL_JUDGED + 1)]
+    for r in rows[1:]:
+        r[f"base_{second}"] = r[f"sft_{second}"] = "-"  # 평가 모듈이 judge_final.csv 에 적는 '해당 없음'
+    rows[-1][f"sft_{first}"] = ""  # 판정 전
+    ev = isolated_artifacts / "eval"
+    ev.mkdir(parents=True)
+    with (ev / "judge_final.csv").open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["qid", *cols])
+        w.writeheader()
+        w.writerows({"qid": str(i), **r} for i, r in enumerate(rows))
+    check = next(c for c in deliverables.check_all() if c.item == f"서로 다른 {MIN_FINAL_JUDGED}문항 이상 원문 대조")
+    assert check.ok is True and f"문항 {MIN_FINAL_JUDGED}개" in check.detail
