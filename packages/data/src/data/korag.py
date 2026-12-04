@@ -47,7 +47,12 @@ RAW_DIR = DATA_DIR / "raw"  # raw/pdf/{train,dev,val}/*.pdf , raw/qa/{train,dev,
 _QA_FILES = {"train": ("train", "train"), "dev": ("dev", "dev"), "final": ("val", "val")}  # split: (폴더, 파일명 뒤)
 _MANIFEST = "law_doc_manifest.jsonl"
 _FILES = {"corpus": "corpus.jsonl", "train": "items_train.jsonl", "dev": "items_dev.jsonl",
-          "final": "items_final.jsonl", "dropped": "dropped_items.jsonl"}
+          "final": "items_final.jsonl", "dropped": "dropped_items.jsonl", "train_base": "items_train_base.jsonl"}
+# 기본 골든 train(law_golden_dataset_train.jsonl)을 학습 문항(items_train)에 넣을지.
+# False(기본): 넣지 않는다. 기본 train 의 답변은 prompt.py 형식이 아니라서 평가 참고용으로만 두고, 학습은 _hard 문항(prompt.py 형식)으로 한다.
+#   뺀 문항은 items_train_base.jsonl 에 따로 저장한다.
+# True: 기본 train 도 학습 문항에 넣는다 (팀이 기본 train 을 학습에 쓰기로 정하면 바꾼다. 바꾸는 것도 PR 로 남긴다).
+TRAIN_INCLUDE_BASE = False
 
 _RE_SPACES = re.compile(r"[ \t\u00a0]+")
 _RE_WS = re.compile(r"\s+")
@@ -60,6 +65,11 @@ _RE_BLANKS = re.compile(r"\n{3,}")
 
 def _processed(name: str) -> Path:
     return artifacts_dir("processed", name)
+
+
+def _is_base_file(path: Path, tail: str) -> bool:
+    """기본 골든 파일(law_golden_dataset_<분할>.jsonl)인가. _hard 처럼 이름 뒤에 붙인 추가 파일은 기본 파일이 아니다."""
+    return path.stem == f"law_golden_dataset_{tail}"
 
 
 def _clean(text: str) -> str:
@@ -128,6 +138,8 @@ class KoRAGDataProvider:
         #    raw/qa/{train,dev,val}/ 안의 law_golden_dataset_<분할>*.jsonl 을 모두 읽는다 (나중에 _xxx 를 붙여 추가한 파일 포함)
         items: dict[str, list[QAItem]] = {"train": [], "dev": [], "final": []}
         dropped: list[dict] = []
+        base_train: list[QAItem] = []  # 학습 문항에서 뺀 기본 train 문항 (TRAIN_INCLUDE_BASE 가 False 일 때)
+        exclude_base = not TRAIN_INCLUDE_BASE
         for split, (folder, tail) in _QA_FILES.items():
             files = sorted((RAW_DIR / "qa" / folder).glob(f"law_golden_dataset_{tail}*.jsonl"))
             if not files:
@@ -165,15 +177,20 @@ class KoRAGDataProvider:
                     # gold_chunks 는 있을 때만 넘긴다: common/types.py 에 gold_chunks 가 들어가기 전에도 contexts 없는 데이터는 그대로 읽힌다
                     # (contexts 가 있는데 계약이 아직 옛것이면 QAItem 이 오류를 내서 멈춘다 — 조용히 버리지 않음)
                     extra = {"gold_chunks": gold_chunks} if gold_chunks else {}
-                    items[split].append(QAItem(qid=row["id"], split=split, sources=sources,
-                                               question=row["question"], answer=row["answer"], **extra))
-        validate_split(items)
+                    item = QAItem(qid=row["id"], split=split, sources=sources,
+                                  question=row["question"], answer=row["answer"], **extra)
+                    if exclude_base and split == "train" and _is_base_file(path, tail):
+                        base_train.append(item)
+                    else:
+                        items[split].append(item)
+        validate_split({**items, "train": items["train"] + base_train})  # 뺀 문항의 문서도 분할 검사에 센다
 
         # 3) 저장
         write_jsonl(_processed(_FILES["corpus"]), pages)
         for s in ("train", "dev", "final"):
             write_jsonl(_processed(_FILES[s]), items[s])
         write_jsonl(_processed(_FILES["dropped"]), dropped)
+        write_jsonl(_processed(_FILES["train_base"]), base_train)
         self._corpus, self._items = pages, items
         return {"mode": "korag", "docs": len(seen), "pages": len(pages),
                 "items": {s: len(v) for s, v in items.items()},
@@ -182,6 +199,7 @@ class KoRAGDataProvider:
                 "ocr_pages": len(_read_ocr()),  # 지정 원문에 OCR 글자를 붙일 수 있는 쪽 수 (0 이면 OCR 파일 없음)
                 "no_sources": {s: sum(1 for i in v if not i.sources) for s, v in items.items()},
                 "dropped": len(dropped),
+                "train_base_excluded": len(base_train),  # 학습 문항에서 뺀 기본 train 문항 수 (TRAIN_INCLUDE_BASE=True 면 0)
                 "out_dir": str(_processed(""))}
 
     # ---------- 읽기 ----------

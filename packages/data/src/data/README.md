@@ -189,6 +189,21 @@ qa 는 PDF 폴더를 확인하므로 **PDF 가 없으면 `--pdf`(또는 `--all`)
 - `contexts` 가 있는데 문제가 있으면(없는 문서 · 쪽 범위 밖 등) 그 문항은 버리고 `dropped_items.jsonl` 에 이유를 남긴다.
 - 평가 1단계(dev)의 지정 원문(`gold_passages()`)은 `contexts` 가 아니라 `sources` 의 쪽 본문이다.
 
+### 기본 train 은 학습 문항에 넣지 않는다 (`TRAIN_INCLUDE_BASE`)
+
+기본 골든 train(`law_golden_dataset_train.jsonl`)의 답변은 `prompt.py` 형식이 아니라서, 기본값은 **학습 문항에 넣지 않는다**. 학습은 `_hard` 문항(`prompt.py` 형식)으로 한다.
+`korag.py` 위쪽의 `TRAIN_INCLUDE_BASE` 로 정한다. 값을 바꾸는 것도 PR 로 남긴다 (환경변수 · `.env` 로 바꾸지 않는다. 사람마다 학습 데이터가 달라지면 안 된다).
+
+| | `TRAIN_INCLUDE_BASE = False` (기본) | `True` |
+|---|---|---|
+| `items_train.jsonl` (학습 문항) | `_hard` 만 | 기본 + `_hard` |
+| `items_train_base.jsonl` | 뺀 기본 train 문항 | 비어 있음 |
+| 요약 `train_base_excluded` | 뺀 문항 수 | 0 |
+
+- 기본 파일은 이름이 정확히 `law_golden_dataset_train.jsonl` 인 파일이다. 이름 뒤에 붙인 파일(`_hard` 등)은 모두 학습 문항으로 읽는다.
+- 뺀 문항의 문서도 문서 단위 분할 검사(`validate_split`)에는 센다. dev/final 은 영향이 없다.
+- 학습 문항이 약 171개로 줄어드는 만큼, 기본 train 을 `prompt.py` 형식으로 다시 써서 더하는 것은 팀 결정 사항이다.
+
 ### 예외 문항
 
 - `question_type` 이 `예외:` 로 시작하는 문항은 근거 문서가 없어도 된다 (`sources: []`: 범위 밖 · 인젝션 · 거절 등). 그 밖의 문항은 `sources` 가 비면 버린다.
