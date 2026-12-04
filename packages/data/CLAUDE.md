@@ -8,7 +8,7 @@ KoRAG 법률 원본을 내려받아 PDF 본문을 추출하고, 정제 · 문서
 
 | 산출물 | 쓰는 곳 | 내용 |
 |---|---|---|
-| 학습 문항 | 학습 노트북 (SFT, `app.cli build-sft-data` 로 변환) | `load_items("train")` · `gold_passages()` → `QAItem` · `Passage` |
+| 학습 문항 | 학습 노트북 (SFT, `app.cli build-sft-data` 로 변환) | `load_items("train")` → `QAItem` (학습 입력은 `gold_chunks`. `gold_passages()` 는 평가 1단계 지정 원문) |
 | 개발 · 최종 평가 목록 | evaluation | `load_eval_items("dev" \| "final")` → 학습 전에 고정한 `QAItem` 목록 |
 | 검색용 코퍼스 | retrieval | `load_corpus()` → `Page`(본문 + `source` · 페이지)만. 평가 질문 · 참고 답변 없음 |
 | 선호쌍 3쌍 이상 | 학습 노트북 (DPO 선택), README | `packages/data/preference_pairs.jsonl` → `PreferencePair` (`common.checks.validate_preference_pairs` 통과) |

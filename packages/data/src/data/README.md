@@ -164,6 +164,46 @@ qa 는 PDF 폴더를 확인하므로 **PDF 가 없으면 `--pdf`(또는 `--all`)
 - 지금 데이터는 전부 문서 1개라 `sources` 원소가 1개다. 문서가 여러 개인 문항은 원소를 더한다.
 - `korag.py` 는 `raw\qa\{train,dev,val}\` 안의 `law_golden_dataset_<분할>*.jsonl` 을 모두 읽는다. 나중에 `law_golden_dataset_train_xxx.jsonl` 처럼 이름 뒤에 붙여 추가한 파일도 같이 읽는다.
 
+## 골든데이터셋 확장 (contexts · `_hard` · 예외 문항)
+
+`raw\qa\{train,dev,val}\` 안의 `law_golden_dataset_<분할>*.jsonl` 은 모두 읽힌다. 이름 뒤에 붙인 파일(`..._hard.jsonl` 등)도 같다.
+
+| 파일 | 내용 |
+|---|---|
+| `law_golden_dataset_<분할>.jsonl` | 기본 골든. 문항 · 답 · `sources` 에 `contexts` 를 더한 것 |
+| `law_golden_dataset_<분할>_hard.jsonl` | 어려운 문항 추가분. 답변은 `prompt.py` 형식 (결론 먼저, 문장 끝 괄호 근거) |
+
+### `contexts` (→ `QAItem.gold_chunks`)
+
+한 줄(한 문항)에 `contexts` 가 있으면 학습 입력 청크로 읽는다. 청킹 파일의 청크 하나가 항목 하나다.
+
+| 키 | 뜻 |
+|---|---|
+| `doc_id` · `doc` | 문서 id · PDF 파일명 |
+| `pages` | 청크가 걸친 쪽 (1부터) |
+| `chunk_id` | 청킹 파일의 청크 id |
+| `chunk_text` | 청크 본문 |
+| `evidence` | `[{article, text}]` 답의 근거가 되는 부분. `text` 는 `chunk_text` 에 그대로 있어야 한다 (공백 · 줄바꿈은 무시). **빈 목록 = 일부러 넣은 오답 청크** |
+
+- 근거 청크의 문서는 그 문항의 `sources` 안에 있어야 한다. 오답 청크의 문서는 같은 분할(train/dev/val)이어야 한다.
+- `contexts` 가 있는데 문제가 있으면(없는 문서 · 쪽 범위 밖 등) 그 문항은 버리고 `dropped_items.jsonl` 에 이유를 남긴다.
+- 평가 1단계(dev)의 지정 원문(`gold_passages()`)은 `contexts` 가 아니라 `sources` 의 쪽 본문이다.
+
+### 예외 문항
+
+- `question_type` 이 `예외:` 로 시작하는 문항은 근거 문서가 없어도 된다 (`sources: []`: 범위 밖 · 인젝션 · 거절 등). 그 밖의 문항은 `sources` 가 비면 버린다.
+- 계약(`QAItem`)은 빈 `sources` 를 **train 에만** 허용한다. dev_hard 16개 · val_hard 14개 예외 문항은 dev/final 허용 여부가 팀 결정 대기라서, 지금은 `dropped_items.jsonl` 에 이유를 남기고 건너뛴다 (원본 파일은 그대로 둔다).
+
+### OCR 파일 위치
+
+이미지 속 글자는 지정 원문(`gold_passages()`) 쪽 본문 뒤에 붙는다. 아래 두 파일이 `artifacts\processed\` 에 있어야 읽힌다.
+
+- `artifacts\processed\ocr_chunks_train.jsonl`
+- `artifacts\processed\ocr_chunks_val.jsonl`
+
+검색용 파일은 `artifacts\retrieval\` 에 있으므로 **복사해서** `artifacts\processed\` 에 둬야 읽힌다. 없으면 경고만 나오고 OCR 글자 없이 진행한다.
+평가를 돌리는 사람은 모두 같은 OCR 파일을 둔다 (PC 마다 지정 원문이 달라지면 평가가 버전 간 입력이 다르다고 비교를 멈춘다).
+
 ## 결과 파일 버전 관리
 
 `sources_law_pdfs.json`, `law_qa_pdf_check.json`, `law_doc_manifest.jsonl` 은 최신본을 날짜 없는 이름으로 만들고,
