@@ -133,7 +133,7 @@ td.mono { font-family: var(--font-mono); font-size: 12.5px; white-space: nowrap;
         <div class="fn"><span class="sig">load_corpus() → list[Page]</span><span>검색할 페이지 전체. <b>질문과 정답은 넣지 않습니다.</b> 문서 정보(<code>doc_type</code>·<code>metadata</code>)는 채워도 됩니다(같은 문서의 쪽은 같은 값). 비어 있으면 <code>IndexNotReadyError</code>.</span></div>
         <div class="fn"><span class="sig">load_items(split) → list[QAItem]</span><span><code>train</code> / <code>dev</code> / <code>final</code> 문항.</span></div>
         <div class="fn"><span class="sig">load_eval_items(stage) → list[QAItem]</span><span>평가에 쓸 <b>고정</b> 문항 (<code>dev</code>: 학습 전후 비교, <code>final</code>: 최종 평가). 언제 불러도 같은 목록, 같은 순서여야 합니다.</span></div>
-        <div class="fn"><span class="sig">gold_passages(item) → list[Passage]</span><span>그 문항의 근거 페이지 원문. 개발 비교와 SFT 학습 입력에 씁니다.</span></div>
+        <div class="fn"><span class="sig">gold_passages(item) → list[Passage]</span><span>그 문항의 근거 페이지 원문. 개발 비교(평가 1단계)와 누수 검사에 씁니다. 학습(SFT·DPO) 입력은 <code>QAItem.gold_chunks</code>입니다.</span></div>
         <div class="fn"><span class="sig">load_preference_pairs() → list[PreferencePair]</span><span>선호쌍. 공통 검사(<code>validate_preference_pairs</code>)를 통과한 것만 돌려줍니다.</span></div>
       </div>
     </div>
@@ -141,12 +141,14 @@ td.mono { font-family: var(--font-mono); font-size: 12.5px; white-space: nowrap;
       <div class="box-must">
         <h3>꼭 지킬 것</h3>
         <ul class="plain">
-          <li><b>같은 문서(PDF)의 문항은 한 split 에만</b> 들어갑니다. 파일명만 다른 같은 PDF도 같은 문서입니다.</li>
+          <li><b>같은 문서(PDF)의 문항은 한 split 에만</b> 들어갑니다. 파일명만 다른 같은 PDF도 같은 문서입니다. 학습 입력 청크(<code>gold_chunks</code>, 오답 청크 포함)의 문서도 셉니다.</li>
+          <li><b>학습 입력 청크(<code>gold_chunks</code>)</b>는 골든데이터셋 <code>contexts</code>를 옮깁니다. <code>evidence</code>가 있으면 근거 청크(문서는 <code>sources</code> 안, 근거 문장은 청크 본문에 그대로), 비어 있으면 일부러 넣은 오답 청크입니다.</li>
+          <li><b>근거 문서가 없는 예외 문항</b>(범위 밖 등)은 <code>"sources": []</code>로 두고 <b>train 에만</b> 둡니다. dev · final 은 근거가 꼭 있어야 합니다.</li>
           <li><b>평가 문항은 학습 전에 고정</b>하고, 답변을 본 뒤 바꾸지 않습니다. SFT 학습 때 문항 목록의 지문(해시)이 기록되고, 나중에 같은지 대조합니다.</li>
           <li>문항 id(<code>qid</code>)는 전체에서 하나뿐이어야 합니다.</li>
           <li>페이지 번호는 <b>1부터</b> 셉니다 (프로그램 인덱스는 −1).</li>
           <li>버린 문항은 <b>이유와 함께</b> 남깁니다 (조용히 빼지 않기).</li>
-          <li><b>선호쌍 3쌍 이상</b> (발제문 필수): 학습 문항으로만, 두 답변이 달라야 하고, 근거 문장이 원문에 실제로 있어야 합니다.</li>
+          <li><b>선호쌍 3쌍 이상</b> (발제문 필수): 학습 문항으로만, 두 답변이 달라야 하고, 근거 문장이 학습 입력(청크 본문, 청크가 없으면 근거 쪽 원문)에 실제로 있어야 합니다.</li>
         </ul>
       </div>
       <div class="box-free">
@@ -264,6 +266,7 @@ uv run pytest app            # 계약 적합성·전체 흐름</pre></div>
       <div><h3>파인튜닝 계약 (Colab)</h3>
         <ul class="plain">
           <li>기본 모델·리비전·채팅 템플릿 고정, LoRA <b>r ≤ 16</b>, 대상 층 7개</li>
+          <li>학습(SFT·DPO) 입력 지문은 <code>QAItem.gold_chunks</code>입니다 (쪽 전체로 대신하지 않음). 평가 1단계(dev)는 지금처럼 근거 쪽 원문</li>
           <li>길이를 자르지 않습니다. 입력+512 > 3,072 또는 답변 > 512토큰이면 학습에서 빼고 이유를 기록</li>
           <li>제출 파일 4종: <code>adapter_config.json</code>, <code>adapter_model.safetensors</code>, <code>tokenizer.json</code>, <code>chat_template.jinja</code></li>
           <li>팀 저장소 <code>aicampusLLM/teamNN</code>의 <b>개인 브랜치</b>에 올림 (main 금지) → 40자리 SHA</li>
@@ -398,8 +401,9 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
         <thead><tr><th>형식</th><th>뭔가요</th><th>누가 만들고 → 누가 쓰나</th></tr></thead>
         <tbody>
           <tr><td class="mono">Page</td><td>정제된 PDF 한 페이지 (문서 id, 파일명, 쪽, 본문, 문서 종류·문서 정보)</td><td>데이터 → 검색</td></tr>
-          <tr><td class="mono">QAItem</td><td>문항 한 건 (질문, 근거 <code>sources</code>(문서 id·파일명·쪽 목록), 정답, split). <b>정답은 모델 입력 금지</b></td><td>데이터 → 평가 · 파인튜닝</td></tr>
-          <tr><td class="mono">PreferencePair</td><td>선호쌍 (질문, 좋은 답, 나쁜 답, 이유, 근거 문장)</td><td>데이터 → 파인튜닝</td></tr>
+          <tr><td class="mono">QAItem</td><td>문항 한 건 (질문, 근거 <code>sources</code>(문서 id·파일명·쪽 목록, 근거 문서가 없는 train 예외 문항은 빈 목록), 학습 입력 청크 <code>gold_chunks</code>, 정답, split). <b>정답은 모델 입력 금지</b></td><td>데이터 → 평가 · 파인튜닝</td></tr>
+          <tr><td class="mono">GoldChunk · Evidence</td><td>학습 입력 청크 한 개 (문서, 쪽, 청크 id·본문, 근거 <code>evidence</code>(조항·문장)). <code>evidence</code>가 비면 일부러 넣은 오답 청크</td><td>데이터 → 파인튜닝</td></tr>
+          <tr><td class="mono">PreferencePair</td><td>선호쌍 (질문, 좋은 답, 나쁜 답, 이유, 근거 문장). 근거 문장은 그 문항의 학습 입력(청크 본문)에 있어야 하고, DPO 프롬프트도 SFT 와 같은 청크 지문으로 만듭니다</td><td>데이터 → 파인튜닝</td></tr>
           <tr><td class="mono">Passage</td><td>모델에 줄 지문 한 건 (지문 id, 출처, 본문, 점수, 순위, 문서 종류·문서 정보)</td><td>검색 · 데이터 → 생성</td></tr>
           <tr><td class="mono">DocMetadata</td><td>문서(PDF) 한 개의 출처·파일 정보 (parquet 출처, PDF 안의 정보). <code>Page</code>·<code>Passage</code> 의 <code>metadata</code>. <b>parquet 정보는 검색 인덱스·프롬프트에 쓰지 않습니다</b></td><td>데이터 → 검색 → 생성 · 서비스</td></tr>
           <tr><td class="mono">GenerationResult</td><td>답변 + 실제로 넣은 지문 + 뺀·자른 지문 + 실제 입력 + 입력 토큰 수</td><td>생성 → 서비스 · 평가</td></tr>
@@ -417,8 +421,16 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
                "doc": "출입국관리법_시행규칙.pdf",
                "pages": [22]}],
   "question": "미수교국가의 국민에게 상륙허가를 했을 때 …",
-  "answer": "(참고 답변. 모델 입력 금지)"
-}</pre></div>
+  "answer": "(참고 답변. 모델 입력 금지)",
+  "gold_chunks": [{"doc_id": "59532f8b",
+                   "doc": "출입국관리법_시행규칙.pdf",
+                   "pages": [22],
+                   "chunk_id": "(청크 id)",
+                   "chunk_text": "(청크 본문)",
+                   "evidence": [{"article": "(조항)",
+                                 "text": "(청크 본문에 그대로 있는 근거 문장)"}]}]
+}</pre>
+<p><code>evidence</code>가 빈 청크는 일부러 넣은 오답 청크입니다. 근거 문서가 없는 예외 문항은 <code>"sources": []</code> (train 만).</p></div>
       <div class="panel stack"><h3>예: 문서 정보 (doc_type · metadata)</h3>
 <pre>{
   "doc_type": "부령",
