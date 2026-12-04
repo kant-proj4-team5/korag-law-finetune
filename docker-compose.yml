@@ -22,7 +22,7 @@ services:
         condition: service_started
         required: false   # --profile qdrant 일 때만 qdrant 를 먼저 띄운다. 프로필 없이 띄우면 무시한다 (CI docker 검사 포함)
     ports:
-      - "${API_PORT:-8000}:8000"   # 8000 이 이미 쓰이면 .env 나 셸에서 API_PORT 를 바꾼다
+      - "127.0.0.1:${API_PORT:-8000}:8000"   # 내 PC 에서만 연다 (같은 네트워크의 다른 기기가 /query 로 팀 Endpoint 를 부르지 못하게). 8000 이 이미 쓰이면 .env 나 셸에서 API_PORT 를 바꾼다
     env_file:
       - path: .env
         required: false   # .env 가 없어도 기본값(mock)으로 뜬다 (.env.example 을 복사해 쓴다)
@@ -60,6 +60,7 @@ services:
     profiles: ["qdrant"]
     ports:
       - "127.0.0.1:${QDRANT_PORT:-6333}:6333"   # 비밀번호가 없어서 내 PC 에서만 열리게 한다
+      - "[::1]:${QDRANT_PORT:-6333}:6333"       # IPv6 루프백에도 연다. Windows 는 localhost 를 ::1 부터 시도해서, 없으면 uv 로 띄운 앱이 요청마다 약 2초 늦는다
     volumes:
       - qdrant_storage:/qdrant/storage   # Windows 폴더를 직접 붙이면 데이터가 깨질 수 있어 이름 있는 볼륨을 쓴다
 
