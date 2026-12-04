@@ -120,18 +120,36 @@ class PreferencePair(_Strict):
 # ---------- retrieval → generation / service / evaluation ----------
 
 
+def _sorted_pages(v: list[int]) -> list[int]:
+    """Passage · Source 의 pages 정리: 1 이상만 받고 오름차순 · 중복 없이 돌려준다."""
+    if any(p < 1 for p in v):
+        raise ValueError(f"pages 는 1 이상 정수 목록이어야 합니다 (1부터): {v!r}")
+    return sorted(set(v))
+
+
 class Passage(_Strict):
     """모델에 줄 지문 한 건 (검색 청크 또는 지정 원문 페이지)."""
 
     chunk_id: str = Field(min_length=1)  # 지문 id (같은 입력이면 버전 간 같아야 함)
     doc_id: str  # 출처 문서 id
     source: str  # PDF 파일명
-    page: int = Field(ge=1)  # 1부터
+    page: int = Field(ge=1)  # 1부터. 여러 쪽에 걸친 지문은 첫 쪽
+    pages: list[int] = []  # 지문이 걸친 쪽 전부 (1부터, 오름차순). 합친 지문은 모든 조각의 쪽. 비어 있으면 page 한 쪽으로 본다 (읽을 때는 all_pages)
     text: str  # 지문 본문
     score: float | None = None  # 검색 점수 (지정 원문은 None)
     rank: int | None = None  # 1부터, 점수 내림차순
     doc_type: str | None = Field(default=None, min_length=1)  # 문서 종류 (Page 에서 그대로 옮김)
     metadata: DocMetadata | None = None  # 문서 정보 (Page 에서 그대로 옮김)
+
+    @field_validator("pages")
+    @classmethod
+    def _check_pages(cls, v: list[int]) -> list[int]:
+        return _sorted_pages(v)
+
+    @property
+    def all_pages(self) -> list[int]:
+        """지문이 걸친 쪽 전부 (page 포함, 오름차순). pages 를 채우지 않은 지문(지정 원문 · 예전 파일)은 [page]."""
+        return sorted({self.page, *self.pages})
 
 
 # ---------- generation → service / evaluation ----------
@@ -166,8 +184,14 @@ class Source(_Strict):
     """답변 근거 출처 (실제로 모델 입력에 들어간 지문만)."""
 
     source: str  # PDF 파일명
-    page: int  # 1부터
+    page: int  # 1부터. 여러 쪽에 걸친 지문은 첫 쪽
+    pages: list[int] = []  # 지문이 걸친 쪽 전부 (Passage.all_pages 를 그대로). 비어 있으면 page 한 쪽으로 본다
     chunk_id: str  # 지문 id
+
+    @field_validator("pages")
+    @classmethod
+    def _check_pages(cls, v: list[int]) -> list[int]:
+        return _sorted_pages(v)
 
 
 class QueryResponse(_Strict):

@@ -6,7 +6,7 @@ from common.checks import validate_preference_pairs, validate_split
 from common.errors import DataValidationError
 from common.io import read_jsonl
 from common.tokens import render_qwen3_prompt
-from common.types import Page, Passage, PreferencePair, QAItem, QueryRequest
+from common.types import Page, Passage, PreferencePair, QAItem, QueryRequest, Source
 
 
 def _item(qid, split="train", doc="d", extra=()):
@@ -135,6 +135,36 @@ def test_doc_info_is_optional():
     assert Page(doc_id="d", source="s.pdf", page=1, text="t").metadata is None
     passage = Passage(chunk_id="c", doc_id="d", source="s.pdf", page=1, text="t")
     assert passage.doc_type is None and passage.metadata is None
+
+
+def test_passage_without_pages_is_one_page():
+    """pages 를 채우지 않은 지문(지정 원문 · 예전 파일)은 page 한 쪽으로 본다."""
+    p = Passage(chunk_id="c", doc_id="d", source="s.pdf", page=22, text="t")
+    assert p.pages == [] and p.all_pages == [22]
+
+
+def test_passage_pages_sorted_and_round_trip():
+    """걸친 쪽은 오름차순 · 중복 없이 남고, dict 로 내렸다 올려도 같다 (all_pages 는 필드가 아니라 내려가지 않는다)."""
+    p = Passage(chunk_id="c", doc_id="d", source="s.pdf", page=26, pages=[27, 26, 27], text="t")
+    assert p.pages == [26, 27] and p.all_pages == [26, 27]
+    assert "all_pages" not in p.model_dump()
+    assert Passage(text="t", **p.model_dump(exclude={"text"})) == p
+
+
+def test_all_pages_always_has_page():
+    """pages 에 page 가 빠져 있어도 all_pages 에는 든다."""
+    assert Passage(chunk_id="c", doc_id="d", source="s.pdf", page=26, pages=[27], text="t").all_pages == [26, 27]
+
+
+@pytest.mark.parametrize("cls, kw", [(Passage, {"doc_id": "d", "text": "t"}), (Source, {})])
+def test_pages_start_at_one(cls, kw):
+    with pytest.raises(ValueError, match="1 이상"):
+        cls(chunk_id="c", source="s.pdf", page=1, pages=[0, 1], **kw)
+
+
+def test_source_pages_optional_and_sorted():
+    assert Source(source="s.pdf", page=1, chunk_id="c").pages == []
+    assert Source(source="s.pdf", page=1, pages=[2, 1], chunk_id="c").pages == [1, 2]
 
 
 _PARQUET = {"repo": "LDCC/korag", "file": "f", "file_size": 1, "file_rows": 1, "row_index": 0, "category": "law"}
