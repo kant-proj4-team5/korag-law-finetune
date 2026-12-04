@@ -10,7 +10,7 @@ from common.errors import IndexNotReadyError, RetrievalError
 from common.types import Page
 from retrieval import RERANK_ENV, VECTOR_ENV, create_retriever, env_option
 from retrieval.bm25 import BM25Retriever, row_chunk
-from retrieval.vector import FORBIDDEN_PAYLOAD, QdrantVectorIndex, payload_sha1, text_sha1
+from retrieval.vector import FORBIDDEN_PAYLOAD, QdrantVectorIndex, loopback_url, payload_sha1, qdrant_client, text_sha1
 
 
 def row(order, text, doc, **extra):
@@ -285,3 +285,31 @@ def test_qdrant_search_is_exact(monkeypatch):
     index.sync([("d_a#0001", "보증금", {}), ("d_b#0002", "반환", {})])
     assert index.search("보증금", 1) == ["d_a#0001"]
     assert client.search_params == {"exact": True}
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("http://localhost:6333", "http://127.0.0.1:6333"),
+    ("http://LOCALHOST:6333/", "http://127.0.0.1:6333/"),
+    ("http://localhost", "http://127.0.0.1"),
+    ("http://qdrant:6333", "http://qdrant:6333"),
+    ("http://127.0.0.1:6333", "http://127.0.0.1:6333"),
+    ("https://abc.cloud.qdrant.io:6333", "https://abc.cloud.qdrant.io:6333"),
+    ("http://mylocalhost.com:6333", "http://mylocalhost.com:6333"),
+])
+def test_loopback_url_replaces_only_localhost(url, expected):
+    """Windows 는 localhost 를 ::1 부터 시도해, 127.0.0.1 에만 열린 Docker Qdrant 에 검색마다 약 2초 늦게 붙는다."""
+    assert loopback_url(url) == expected
+
+
+def test_qdrant_client_connects_localhost_as_127(monkeypatch):
+    seen = {}
+
+    class FakeQdrantClient:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setitem(sys.modules, "qdrant_client", types.SimpleNamespace(QdrantClient=FakeQdrantClient))
+    monkeypatch.setenv("QDRANT_URL", "http://localhost:6333")
+    monkeypatch.delenv("QDRANT_API_KEY", raising=False)
+    qdrant_client()
+    assert seen == {"url": "http://127.0.0.1:6333", "api_key": None}

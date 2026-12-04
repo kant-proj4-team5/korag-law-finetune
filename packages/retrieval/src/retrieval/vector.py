@@ -23,6 +23,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 from common.errors import IndexNotReadyError, RetrievalError
 from common.io import artifacts_dir
@@ -103,6 +104,19 @@ class SentenceTransformerEmbedder:
         return out
 
 
+def loopback_url(url: str) -> str:
+    """주소의 localhost 를 127.0.0.1 로 바꾼다. Windows 는 localhost 를 ::1 부터 시도하는데 Docker Qdrant 포트는
+    127.0.0.1 에만 열려 있어, 거부된 연결을 약 2초 기다린 뒤에야 IPv4 로 넘어간다. qdrant-client 는 요청마다 새로
+    연결해서 검색마다 2초씩 늦었다 (2026-12-04 확인: localhost 질문당 약 2,070ms, 127.0.0.1 11~29ms)."""
+    parts = urlsplit(url)
+    if parts.hostname != "localhost":
+        return url
+    netloc = "127.0.0.1" + (f":{parts.port}" if parts.port else "")
+    if "@" in parts.netloc:
+        netloc = parts.netloc.rsplit("@", 1)[0] + "@" + netloc
+    return urlunsplit(parts._replace(netloc=netloc))
+
+
 def qdrant_client(path: Path | None = None) -> Any:
     """QDRANT_URL 이 있으면 원격 서버, 없으면 로컬 폴더(path, 기본 ARTIFACTS_DIR/retrieval/qdrant)."""
     try:
@@ -111,6 +125,9 @@ def qdrant_client(path: Path | None = None) -> Any:
         raise IndexNotReadyError(f"벡터 검색에 필요한 qdrant-client 가 설치되어 있지 않습니다: {e}") from e
     url = os.environ.get(URL_ENV, "").strip()
     if url:
+        if (fixed := loopback_url(url)) != url:
+            log.info("Qdrant: %s 의 localhost 를 127.0.0.1 로 바꿔 연결한다 (Windows 에서 검색마다 2초 늦어지는 것 방지)", URL_ENV)
+            url = fixed
         log.info("Qdrant: 원격 서버 (%s)", URL_ENV)
         return QdrantClient(url=url, api_key=os.environ.get(API_KEY_ENV, "").strip() or None)
     path = path or artifacts_dir("retrieval", "qdrant")

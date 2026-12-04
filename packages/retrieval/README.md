@@ -34,6 +34,7 @@ RETRIEVAL_RERANK=true   # true = 리랭커로 순서 (비교 · 평가) / false 
 - 예전 `RETRIEVAL_MODE` 가 `.env` 에 남아 있으면: `bm25` 는 기본과 같아 경고만 하고 돈다(팀 `.env.example` 에 아직 있음). `rerank` · `hybrid` 는 조용히 BM25 로 돌지 않게 시작할 때 바꾸라고 오류를 낸다.
 - 토큰화(BM25): 어절 + 한글 2글자 조각 (`가동률` 과 `가동률은` 이 같은 조각으로 검색된다).
 - Qdrant: `QDRANT_URL`(+ `QDRANT_API_KEY`)이 있으면 그 서버, 없으면 `ARTIFACTS_DIR/retrieval/qdrant` 로컬 폴더. 컬렉션 `korag_law_chunks`.
+  주소의 `localhost` 는 `127.0.0.1` 로 바꿔 연결한다. Windows 에서 `localhost` 로 붙으면 검색마다 약 2초 늦었다(`::1` 을 먼저 시도하는데 Docker Qdrant 포트는 127.0.0.1 에만 열려 있음, 2026-12-04 확인).
   payload 는 출처(`chunk_id · doc_id · source · page`) · 본문 `text` · 청크 파일 필드(`vector.PAYLOAD_FIELDS`)다.
   `split` · `metadata`(parquet) · `doc_type` 은 넣지 않는다. 검색은 `chunk_id` 만 읽는다.
   본문은 같고 payload 만 바뀌면 다시 임베딩하지 않고 payload 만 바꾼다.
