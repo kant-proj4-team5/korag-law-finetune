@@ -30,12 +30,14 @@ MODULES = [
     {"id": "data", "name": "데이터", "folder": "packages/data/", "owner": "1. 데이터 파이프라인", "iface": "DataProvider",
      "entry": "data.create_data_provider",
      "scope": "다운로드, PDF 추출, 정제, 문서 단위 분할, 검색 코퍼스, 선호쌍 3쌍 이상 작성",
-     "cli": ["uv run python -m app.cli prepare-data"], "types": ["Page", "DocMetadata", "QAItem", "PreferencePair", "Passage", "Split", "Stage"],
-     "rules": ["같은 문서의 문항은 한 split 에만 (common.checks.validate_split)",
+     "cli": ["uv run python -m app.cli prepare-data"], "types": ["Page", "DocMetadata", "QAItem", "GoldChunk", "Evidence", "PreferencePair", "Passage", "Split", "Stage"],
+     "rules": ["같은 문서의 문항은 한 split 에만. gold_chunks 의 청크 문서(오답 청크 포함)도 센다 (common.checks.validate_split)",
                "평가 문항(dev·final)은 학습 전에 고정하고 매번 같은 목록·순서로 돌려준다",
-               "선호쌍은 common.checks.validate_preference_pairs 를 통과해야 한다 (3쌍 이상, 학습 문항, 원문 근거)",
+               "선호쌍은 common.checks.validate_preference_pairs 를 통과해야 한다 (3쌍 이상, 학습 문항, 근거 문장이 학습 입력(gold_chunks, 없으면 근거 쪽)에 있음)",
                "코퍼스에는 질문·정답을 넣지 않는다. 버린 문항은 이유와 함께 남긴다",
-               "Page 의 doc_type·metadata 는 문서 목록(law_doc_manifest.jsonl)과 같은 구조. 같은 문서의 쪽은 같은 값, 모르면 None (빈 문자열 금지)"]},
+               "Page 의 doc_type·metadata 는 문서 목록(law_doc_manifest.jsonl)과 같은 구조. 같은 문서의 쪽은 같은 값, 모르면 None (빈 문자열 금지)",
+               "QAItem.gold_chunks 는 골든데이터셋 contexts 를 옮긴다. evidence 가 있으면 근거 청크(문서는 sources 안, 근거 문장은 청크 본문에 그대로), 비면 일부러 넣은 오답 청크",
+               "sources 빈 목록은 근거 문서가 없는 train 예외 문항만 (dev · final 은 sources 필수)"]},
     {"id": "retrieval", "name": "검색", "folder": "packages/retrieval/", "owner": "2. 검색", "iface": "Retriever",
      "entry": "retrieval.create_retriever",
      "scope": "청크, 인덱스, 리트리버(BM25) + (벡터 검색, 리랭킹)", "cli": [], "types": ["Page", "Passage", "DocMetadata"],
@@ -90,8 +92,8 @@ FLOWS = [
      "via": "generate(question, passages, version)", "rules": ["used_passages 로 출처를 만든다", "실패는 common.errors 예외"]},
     {"id": "f-http", "from": "service", "to": "user", "label": "HTTP", "types": ["QueryRequest", "QueryResponse"],
      "via": "POST /query · GET /health", "rules": ["질문 1~500자(앞뒤 공백 제거), 모르는 필드는 422", "오류도 QueryResponse 형식"]},
-    {"id": "f-train", "from": "data", "to": "finetuning", "label": "build-sft-data", "types": ["QAItem", "PreferencePair"],
-     "via": "app.cli build-sft-data → artifacts/finetune/", "rules": ["train 문서만", "입력은 generation.build_messages(질문, 지정 원문)"]},
+    {"id": "f-train", "from": "data", "to": "finetuning", "label": "build-sft-data", "types": ["QAItem", "GoldChunk", "PreferencePair"],
+     "via": "app.cli build-sft-data → artifacts/finetune/", "rules": ["train 문서만", "SFT · DPO 입력은 generation.build_messages(질문, gold_chunks 지문). 쪽 전체로 대신하지 않는다"]},
     {"id": "f-hub", "from": "finetuning", "to": "endpoint", "label": "40자리 SHA", "types": [],
      "via": "aicampusLLM/teamNN 개인 브랜치 → 튜터 배포 요청", "rules": ["제출 파일 4종", "튜터 회신의 주소·모델명을 .env 에"]},
     {"id": "f-call", "from": "endpoint", "to": "generation", "label": "/v1/chat/completions", "types": [],
@@ -181,7 +183,7 @@ def build() -> dict:
 
     types = {}
     group = {"Page": "데이터", "QAItem": "데이터", "PreferencePair": "데이터", "Passage": "검색", "GenerationResult": "생성",
-             "DocMetadata": "데이터", "ParquetInfo": "데이터", "PdfInfo": "데이터",
+             "DocMetadata": "데이터", "ParquetInfo": "데이터", "PdfInfo": "데이터", "GoldChunk": "데이터", "Evidence": "데이터",
              "QueryRequest": "HTTP", "Source": "HTTP", "QueryResponse": "HTTP"}
     for name, cls in vars(T).items():
         if inspect.isclass(cls) and issubclass(cls, BaseModel) and cls.__module__ == T.__name__ and not name.startswith("_"):

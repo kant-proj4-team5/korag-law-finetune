@@ -36,6 +36,7 @@ def _group_ids(items) -> dict[str, str]:
     """qid → group_id. 근거 문서를 하나라도 같이 쓰는 문항은 같은 그룹이다 (문서가 이어진 문항끼리 묶음).
 
     그룹 이름은 묶음 안의 가장 작은 doc_id 라서, 문서가 하나뿐인 문항은 그 doc_id 가 그대로 이름이 된다.
+    근거 문서가 없는 예외 문항(sources 빈 목록)은 묶을 문서가 없어 혼자 한 그룹(nosrc:<qid>)이다.
     문항이 추가되면 이름이 바뀔 수 있으므로 실행 사이의 고정 키로 쓰지 않는다.
     """
     parent: dict[str, str] = {}
@@ -49,6 +50,8 @@ def _group_ids(items) -> dict[str, str]:
 
     for it in items:
         docs = [sc["doc_id"] for sc in it.sources]
+        if not docs:
+            continue
         for d in docs[1:]:
             parent[find(d)] = find(docs[0])
         find(docs[0])
@@ -56,7 +59,7 @@ def _group_ids(items) -> dict[str, str]:
     for d in parent:
         r = find(d)
         root_min[r] = min(root_min.get(r, d), d)
-    return {it.qid: root_min[find(it.sources[0]["doc_id"])] for it in items}
+    return {it.qid: root_min[find(it.sources[0]["doc_id"])] if it.sources else f"nosrc:{it.qid}" for it in items}
 
 
 def build_sft_data(dp: DataProvider, gen: Generator, count) -> dict:

@@ -6,7 +6,7 @@ from common.checks import validate_preference_pairs, validate_split
 from common.errors import DataValidationError
 from common.io import read_jsonl
 from common.tokens import render_qwen3_prompt
-from common.types import Page, Passage, PreferencePair, QAItem, QueryRequest, Source
+from common.types import Evidence, GoldChunk, Page, Passage, PreferencePair, QAItem, QueryRequest, Source
 
 
 def _item(qid, split="train", doc="d", extra=()):
@@ -86,8 +86,7 @@ def test_pairs_need_every_source_page_in_corpus():
         validate_preference_pairs([_pair("1"), _pair("2"), _pair("3")], items, PAGES)
 
 
-@pytest.mark.parametrize("sources", [
-    [],  # 근거가 없다
+@pytest.mark.parametrize("sources", [  # 빈 목록(근거 문서가 없는 예외 문항)은 train 이면 받는다 → test_empty_sources_only_in_train
     [{"doc_id": "d", "doc": "s.pdf"}],  # pages 가 없다
     [{"doc_id": "d", "doc": "s.pdf", "pages": []}],  # 쪽 목록이 비었다
     [{"doc_id": "d", "doc": "s.pdf", "pages": [0]}],  # 쪽은 1부터
@@ -104,6 +103,76 @@ def test_qaitem_has_no_old_source_fields():
     """계약 변경: doc_id·source·pages 는 sources 로 바뀌었다 (옛 필드는 받지 않는다)."""
     with pytest.raises(ValueError):
         QAItem(qid="1", split="train", doc_id="d", source="s.pdf", pages=[1], question="Q?", answer="A")
+
+
+def _chunk(doc="d", text="제5조(기한) ①기한은 3월\n이내로 한다.", evidence=("기한은 3월 이내로 한다.",), cid="d#0001", pages=(1,)):
+    """gold_chunks 청크 하나. evidence 를 비우면 일부러 넣은 오답 청크."""
+    return GoldChunk(doc_id=doc, doc=f"{doc}.pdf", pages=list(pages), chunk_id=cid, chunk_text=text,
+                     evidence=[Evidence(article="제5조제1항", text=e) for e in evidence])
+
+
+@pytest.mark.parametrize("split", ["dev", "final"])
+def test_empty_sources_only_in_train(split):
+    """근거 문서가 없는 예외 문항(sources 빈 목록)은 train 에만 둔다 (dev · final 평가는 근거가 있어야 한다)."""
+    item = QAItem(qid="x", split="train", sources=[], question="Q?", answer="A", gold_chunks=[_chunk(evidence=())])
+    assert item.sources == [] and item.gold_chunks[0].evidence == []
+    with pytest.raises(ValueError, match="train 에만"):
+        QAItem(qid="x", split=split, sources=[], question="Q?", answer="A")
+
+
+def test_sources_key_is_still_required():
+    """빈 목록은 받지만 sources 를 빠뜨린 문항은 받지 않는다 (실수로 예외 문항이 되지 않게)."""
+    with pytest.raises(ValueError):
+        QAItem(qid="x", split="train", question="Q?", answer="A")
+
+
+def test_gold_chunk_evidence_must_be_in_chunk_text():
+    """근거 문장은 청크 본문에 그대로 있어야 한다 (공백 · 줄바꿈은 무시)."""
+    assert _chunk().evidence[0].text == "기한은 3월 이내로 한다."  # 본문에선 줄이 바뀌어 있어도 통과
+    with pytest.raises(ValueError, match="청크 본문에 없습니다"):
+        _chunk(evidence=("기한은 6월 이내로 한다.",))
+
+
+def test_gold_chunk_pages_sorted_and_start_at_one():
+    assert _chunk(pages=(4, 3, 4)).pages == [3, 4]
+    with pytest.raises(ValueError, match="1 이상"):
+        _chunk(pages=(0,))
+
+
+def test_evidence_chunk_doc_must_be_in_sources():
+    """근거 청크의 문서는 sources 안에 있어야 한다. 오답 청크(evidence 빈 목록)는 다른 문서여도 된다."""
+    src = [{"doc_id": "d", "doc": "d.pdf", "pages": [1]}]
+    QAItem(qid="1", split="train", sources=src, question="Q?", answer="A", gold_chunks=[_chunk(), _chunk(doc="e", cid="e#0003", evidence=())])
+    with pytest.raises(ValueError, match="sources 에 없습니다"):
+        QAItem(qid="1", split="train", sources=src, question="Q?", answer="A", gold_chunks=[_chunk(doc="e", cid="e#0003")])
+    with pytest.raises(ValueError, match="sources 에 없습니다"):  # 근거 문서가 없는 문항엔 근거 청크도 없다
+        QAItem(qid="1", split="train", sources=[], question="Q?", answer="A", gold_chunks=[_chunk()])
+
+
+def test_split_counts_gold_chunk_docs():
+    """오답 청크라도 다른 split 의 문서를 쓰면 문서 단위 분할 위반이다."""
+    train = QAItem(qid="1", split="train", sources=[{"doc_id": "a", "doc": "a.pdf", "pages": [1]}], question="Q?", answer="A",
+                   gold_chunks=[_chunk(doc="b", cid="b#0001", evidence=())])
+    with pytest.raises(DataValidationError, match="같은 문서"):
+        validate_split({"train": [train], "final": [_item("2", "final", doc="b")]})
+
+
+def test_pairs_evidence_checked_against_gold_chunks():
+    """gold_chunks 가 있으면 선호쌍 근거 문장도 학습 입력인 청크 본문에서 찾는다."""
+    chunk = _chunk(text="제7조(반납) 반납은 7일 이내로 한다.", evidence=("반납은 7일 이내로 한다.",))
+    items = [QAItem(qid=q, split="train", sources=[{"doc_id": "d", "doc": "d.pdf", "pages": [1]}], question="Q?", answer="A",
+                    gold_chunks=[chunk]) for q in "123"]
+    validate_preference_pairs([_pair(q, evidence="반납은 7일 이내로 한다.") for q in "123"], items, PAGES)  # 쪽 본문엔 없는 문장
+    with pytest.raises(DataValidationError, match="원문"):  # 쪽 본문에만 있고 청크엔 없는 문장
+        validate_preference_pairs([_pair(q) for q in "123"], items, PAGES)
+
+
+def test_group_id_for_item_without_sources():
+    """근거 문서가 없는 예외 문항은 혼자 한 그룹 (nosrc:<qid>)."""
+    from app.cli import _group_ids
+
+    items = [_item("1", doc="d_a"), QAItem(qid="2", split="train", sources=[], question="Q?", answer="A")]
+    assert _group_ids(items) == {"1": "d_a", "2": "nosrc:2"}
 
 
 # 문서 목록(law_doc_manifest.jsonl)의 실제 두 줄에서 doc_type·metadata 만 옮긴 것 (사례집: creator 있음 / 부령: creator 없음)
