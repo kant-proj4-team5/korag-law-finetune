@@ -337,7 +337,8 @@
    "via": "app.cli build-sft-data → artifacts/finetune/",
    "rules": [
     "train 문서만",
-    "SFT · DPO 입력은 generation.build_messages(질문, gold_chunks 지문). 쪽 전체로 대신하지 않는다"
+    "SFT · DPO 입력은 generation.build_messages(질문, gold_chunks 지문). 쪽 전체로 대신하지 않는다",
+    "gold_chunks 가 없는 문항은 학습에서 빼고 sft_excluded.jsonl 에 이유(no_gold_chunks)를 남긴다. 선호쌍 문항에 없으면 그 쌍만 dpo_pairs.jsonl 에서 빼고 경고 (SFT 는 계속)"
    ]
   },
   {
@@ -1387,6 +1388,12 @@
    "producer": "app.cli build-sft-data",
    "consumer": "sft_colab.ipynb",
    "schema": "{id, group_id, messages[3]}"
+  },
+  {
+   "path": "artifacts/finetune/sft_excluded.jsonl",
+   "producer": "app.cli build-sft-data",
+   "consumer": "사람 (학습에서 뺀 문항 확인)",
+   "schema": "{qid, reason: no_gold_chunks | token_limit, input_tokens?, answer_tokens?}"
   },
   {
    "path": "artifacts/finetune/dpo_pairs.jsonl",
