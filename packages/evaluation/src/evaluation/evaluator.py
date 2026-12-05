@@ -22,7 +22,9 @@ class SimpleEvaluator:
 
     예)
         ev = SimpleEvaluator(data, retriever, generator, top_k=4)
-        ev.run("dev", "base")
+        ev.run("dev", "base", condition="pdf")  # A
+        ev.run("dev", "base")                   # B-1
+        ev.run("dev", "sft")                    # B-2
         ev.make_sheet("dev")
         print(ev.compare("dev"))
     """
@@ -41,15 +43,15 @@ class SimpleEvaluator:
         self._overlap_count = overlap_count
         self._final_judged_count = final_judged_count
 
-    def run(self, stage: Stage, version: str) -> dict[str, object]:
-        """고정 평가 문항 전체를 실행해 저장하고 요약(건수)을 돌려준다.
+    def run(self, stage: Stage, version: str, *, condition: str | None = None) -> dict[str, object]:
+        """고정 평가 문항 전체를 실행해 저장하고 요약(건수)을 돌려준다. condition 은 입력 조건 (settings.CONDITIONS).
 
         Raises:
           RuntimeError: 생성기 없이 만든 평가기일 때.
         """
         if self._runner is None:
             raise RuntimeError("생성기 없이 만든 평가기는 실행할 수 없습니다 (시트 · 비교표 전용)")
-        return self._runner.run(stage, version)
+        return self._runner.run(stage, version, condition=condition)
 
     def make_sheet(self, stage: Stage) -> None:
         """판정자별 시트와 대응표를 만든다. 판정 계획을 처음 만들 때 겹쳐 판정 · 직접 판정 문항 수를 쓴다."""

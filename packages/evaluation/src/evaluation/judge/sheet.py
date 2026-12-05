@@ -3,21 +3,25 @@
 eval-sheet 는 두 번 실행한다. 처음에는 해당 기준 시트만 만들고(judge/applies.py), 해당 기준이 다 채워진 뒤에
 판정자 시트를 만든다. 판정자 시트의 applies 칸은 해당 기준 시트 값을 보여 주기만 한다 (고쳐도 집계에 쓰지 않는다).
 
-시트를 다시 만들어도(예: STEP 1 base → STEP 4 sft 추가) 사람이 적은 판정은 이전 대응표로 모델별로 되돌려
-새 시트의 같은 모델 칸에 옮긴다. 옮길 수 없으면 지우지 않고 멈춘다.
+시트를 다시 만들어도(예: STEP 1 base → STEP 4 sft 추가) 사람이 적은 판정은 이전 대응표로 실행별로 되돌려
+새 시트의 같은 실행 칸에 옮긴다. 옮길 수 없으면 지우지 않고 멈춘다.
+
+입력 조건이 다른 실행(A 와 B)을 함께 판정하면 답마다 받은 지문이 다르다. c4 는 그 답이 받은 지문과 대조하므로
+이때는 input_context 한 칸 대신 라벨마다 <라벨>_input 칸을 둔다. 입력이 다른 답은 라벨을 섞어도 구별되므로,
+모델 가림은 같은 입력을 받은 실행끼리(B-1 · B-2)만 지켜진다.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from common.errors import DataValidationError
 from common.types import Stage
 from evaluation.criteria import CRITERIA
-from evaluation.files import applies_path, key_path, read_csv, sheet_path, write_csv
+from evaluation.files import applies_path, key_path, read_csv, sheet_path, split_run, write_csv
 from evaluation.judge.applies import load_applies, lock_applies, write_applies_sheet
 from evaluation.judge.plan import JudgePlan, ensure_plan, label_versions, load_key, write_key
 from evaluation.record import RunRecord, gold_label
@@ -47,7 +51,7 @@ class CarriedJudgment:
     item: Mapping[str, str] = field(default_factory=dict)
     """ITEM_FIELDS 칸 → 값."""
     versions: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
-    """버전 → {ANSWER_FIELDS 칸: 값}."""
+    """실행 이름 → {ANSWER_FIELDS 칸: 값}."""
 
 
 def make_sheets(
@@ -71,7 +75,7 @@ def make_sheets(
     check_same_conditions(stage, runs)  # 입력 · 실행 환경이 다른 버전을 판정하면 그 판정은 비교에 쓸 수 없다
     versions = judged_versions(runs)
     if len(versions) > len(LABELS):
-        raise DataValidationError(f"판정할 버전이 {len(versions)}개입니다. 최대 {len(LABELS)}개")
+        raise DataValidationError(f"판정할 실행이 {len(versions)}개입니다 ({versions}). 최대 {len(LABELS)}개")
     qids = [r.qid for r in runs[versions[0]]]
     plan = ensure_plan(stage, qids, overlap_count=overlap_count, final_judged_count=final_judged_count)
     index = by_qid(runs, versions)
@@ -104,18 +108,19 @@ def _write_judge_sheets(
 ) -> None:
     """대응표와 판정자별 시트를 (다시) 쓴다. 이전 시트에 적힌 판정은 버전 기준으로 옮긴다."""
     previous = _previous_judgments(stage, plan)  # 반드시 write_key 보다 먼저 (이전 대응표로 읽는다)
-    # 버전이 늘면(base → base + sft) 라벨이 다시 섞인다. 이전 판정은 위에서 버전 기준으로 되돌려 두었다
+    # 실행이 늘면(base → base + sft) 라벨이 다시 섞인다. 이전 판정은 위에서 실행 기준으로 되돌려 두었다
     key = {q: label_versions(stage, q, versions) for q in plan.judged_qids}
     write_key(stage, key)
 
-    header = _sheet_header(stage, LABELS[: len(versions)])
+    per_label = inputs_differ(versions)
+    header = _sheet_header(stage, LABELS[: len(versions)], per_label_input=per_label)
     for j in range(len(plan.judges)):
         rows = []
         for q in plan.judged_qids:
             if j in plan.assignment[q]:
                 by_version = {v: index[v][q] for v in versions}
                 carried = previous.get((j, q), CarriedJudgment())
-                rows.append(_sheet_row(stage, q, by_version, key[q], applies[q], carried))
+                rows.append(_sheet_row(stage, q, by_version, key[q], applies[q], carried, per_label_input=per_label))
         write_csv(sheet_path(stage, j), header, rows)
     logger.info(
         "판정 시트: %s 판정자 %s, 판정 문항 %d (겹침 %d), 옮긴 판정 %d건. 대응표 %s 는 판정이 끝날 때까지 판정자에게 주지 않습니다",
@@ -131,11 +136,18 @@ def _write_judge_sheets(
 # ---------- 시트 한 장 만들기 ----------
 
 
-def _sheet_header(stage: Stage, labels: str) -> list[str]:
-    header = [*_FIXED_COLUMNS[:4], *(["gold_in_input"] if stage == "final" else []), "input_context"]
+def inputs_differ(versions: Sequence[str]) -> bool:
+    """판정할 실행에 입력 조건이 둘 이상 섞였는가 (그러면 답마다 받은 지문을 따로 보여 준다)."""
+    return len({split_run(v)[1] for v in versions}) > 1
+
+
+def _sheet_header(stage: Stage, labels: str, *, per_label_input: bool) -> list[str]:
+    header = [*_FIXED_COLUMNS[:4], *(["gold_in_input"] if stage == "final" else [])]
+    header += [] if per_label_input else ["input_context"]
     header += [f"applies_{c}" for c in CRITERIA]
     for lab in labels:
-        header += [f"{lab}_status", f"{lab}_answer", *(f"{lab}_{f}" for f in ANSWER_FIELDS)]
+        header += [f"{lab}_status", *([f"{lab}_input"] if per_label_input else []), f"{lab}_answer"]
+        header += [f"{lab}_{f}" for f in ANSWER_FIELDS]
     return [*header, "evidence_sentence", "note"]
 
 
@@ -146,31 +158,36 @@ def _sheet_row(
     labels: Mapping[str, str],
     applies: Mapping[str, str],
     prev: CarriedJudgment,
+    *,
+    per_label_input: bool,
 ) -> dict[str, str]:
-    """판정자 시트 한 행. labels 는 라벨 → 버전, applies 는 해당 기준 시트의 그 문항 값 (보여 주기만 한다)."""
+    """판정자 시트 한 행. labels 는 라벨 → 실행 이름, applies 는 해당 기준 시트의 그 문항 값 (보여 주기만 한다)."""
     ref = next(iter(by_version.values()))
     row = {
         "qid": qid,
         "question": ref.question,
         "reference_answer": ref.reference_answer,
         "gold": gold_label(ref.gold),
-        "input_context": _input_context(by_version),
         **{f"applies_{c}": v for c, v in applies.items()},
         **{f: prev.item.get(f, "") for f in ITEM_FIELDS},
     }
+    if not per_label_input:
+        row["input_context"] = input_context(by_version.values())
     if stage == "final":
         row["gold_in_input"] = gold_coverage(coverage_record(by_version)) or MISSING
     for lab, v in labels.items():
         r = by_version[v]
         row[f"{lab}_status"] = r.status
+        if per_label_input:
+            row[f"{lab}_input"] = input_context([r])
         row[f"{lab}_answer"] = r.answer or ""
         row.update({f"{lab}_{f}": prev.versions.get(v, {}).get(f, "") for f in ANSWER_FIELDS})
     return row
 
 
-def _input_context(records_by_version: Mapping[str, RunRecord]) -> str:
-    """실제 모델 입력의 user 부분 (지문 + 질문). 버전끼리 같은지는 비교표에서 확인한다."""
-    for r in records_by_version.values():
+def input_context(records: Iterable[RunRecord]) -> str:
+    """응답한 첫 실행의 실제 모델 입력 user 부분 (지문 + 질문). 응답한 실행이 없으면 빈칸."""
+    for r in records:
         if r.ok:
             return next((m.content for m in r.messages or () if m.role == "user"), "")
     return ""
@@ -226,7 +243,7 @@ def _check_carry(
     # 1) 새 시트에 없는 칸에 값이 있으면 (판정 기준 이름을 바꾼 경우) 옮길 곳이 없다
     model_columns = set()  # 시트를 만들 때 채우는 칸 (판정자가 적는 칸이 아니다)
     for lab in header_labels:
-        model_columns |= {f"{lab}_answer", f"{lab}_status"}
+        model_columns |= {f"{lab}_answer", f"{lab}_status", f"{lab}_input"}
     known = set(_human_columns(header_labels)) | set(_FIXED_COLUMNS) | set(APPLIES_FIELDS) | model_columns
     lost = [c for c, v in row.items() if c not in known and (v or "").strip()]
     if lost:

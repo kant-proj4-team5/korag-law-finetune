@@ -2,9 +2,10 @@
 
 파일
 - checks.json                   데이터 분리 검사 결과
-- {stage}_{version}.jsonl       실행 결과 (문항당 한 줄, record.RunRecord)
-- {stage}_{version}.meta.json   실행 기록 (시각 · 문항 목록 해시 · 검색 설정 · 모델명)
-- {stage}_{version}.env.json    실행 환경 (GPU · 라이브러리 버전 · 생성 설정 · 기본 모델). Colab 노트북이 쓴다
+- {stage}_{run}.jsonl           실행 결과 (문항당 한 줄, record.RunRecord). run 은 실행 이름 (base · sft · base_pdf …)
+- {stage}_{run}.meta.json       실행 기록 (시각 · 문항 목록 해시 · 검색 설정 · 모델명 · 입력 조건)
+- {stage}_{run}.env.json        실행 환경 (GPU · 라이브러리 버전 · 생성 설정 · 기본 모델). Colab 노트북이 쓴다
+- {stage}_{run}.ragas.jsonl     실행 입력 지문의 RAGAS 점수 (선택, report/ragas_inputs.py). 있으면 비교표에 보조 표가 나온다
 - {stage}_question_types.json  문항 id → 질문 유형 (선택). 있으면 비교표에 질문 유형별 집계가 나온다
 - final_contexts.jsonl          최종 문항 검색 결과 (처음 한 번 검색해 모든 버전이 같이 쓴다)
 - judge_{stage}_plan.json       판정 계획
@@ -12,8 +13,16 @@
 - judge_{stage}_j1.csv ...      판정자별 시트
 - judge_{stage}_key.csv         대응표 (판정이 끝날 때까지 판정자가 보지 않는다)
 - judge_{stage}_consensus.csv   겹쳐 판정이 다른 칸과 합의값
+- judge_{stage}_llm.csv         LLM 심판 판정 시트 (심판 값 + 사람 검수 칸). 있으면 비교표가 판정자 시트 대신 쓴다
+- judge_{stage}_llm.jsonl       심판 응답 저장 (요청 해시 → 응답, 같은 요청은 다시 부르지 않는다)
+- judge_{stage}_llm.json        심판 정보 · 검수 문항 (한 번 고르면 바꾸지 않는다)
 - judge_{stage}.csv             가림을 푼 판정 (app/deliverables.py 가 읽는다)
 - report_{stage}.md             비교표
+- report_{stage}.html           한 페이지 보고서 (비교표 집계 + 문항별 답 · 판정 · RAGAS, report/html.py)
+- search/{name}.jsonl           검색 설정 하나의 최종 문항 검색 결과 (검색 비교용, final_contexts.jsonl 과 같은 모양)
+- search/{name}.ragas.jsonl     그 검색 결과의 RAGAS 점수 (문항당 한 줄, 같은 심판이면 이어서 쓴다)
+- search/ragas_prompts.json     언어를 바꾼 RAGAS 프롬프트 (모든 검색 설정이 같은 프롬프트를 쓰도록 저장)
+- report_search.md              검색 비교표 (보조)
 """
 
 from __future__ import annotations
@@ -22,6 +31,7 @@ import csv
 import io
 import json
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,29 +41,69 @@ from common.errors import DataValidationError
 from common.io import artifacts_dir
 from common.types import Stage
 from evaluation.record import RunRecord
+from evaluation.settings import CONDITIONS, RUN_TITLES
 
 logger = logging.getLogger(__name__)
 
 Runs = Mapping[str, list[RunRecord]]
-"""버전 → 실행 결과 행 목록."""
+"""실행 이름 → 실행 결과 행 목록."""
+
+
+# ---------- 실행 이름 ----------
+
+
+def run_name(version: str, condition: str | None = None) -> str:
+    """결과 파일 이름에 쓰는 실행 이름. 기본 입력이면 버전 그대로, 다른 입력 조건이면 {버전}_{조건}.
+
+    Raises:
+      ValueError: settings.CONDITIONS 에 없는 입력 조건일 때.
+    """
+    if condition is None:
+        return version
+    if condition not in CONDITIONS:
+        raise ValueError(f"condition must be one of {sorted(CONDITIONS)}, got {condition=}")
+    return f"{version}_{condition}"
+
+
+def split_run(name: str) -> tuple[str, str | None]:
+    """실행 이름 → (버전, 입력 조건). 기본 입력이면 조건은 None."""
+    version, _, condition = name.rpartition("_")
+    if version and condition in CONDITIONS:
+        return version, condition
+    return name, None
+
+
+def run_title(name: str) -> str:
+    """보고서에 보이는 실행 이름 (settings.RUN_TITLES). 없으면 실행 이름 그대로."""
+    return RUN_TITLES.get(name, name)
 
 
 # ---------- 경로 ----------
 
 
-def run_path(stage: Stage, version: str) -> Path:
-    """한 버전의 실행 결과 파일 (문항당 한 줄)."""
-    return artifacts_dir("eval", f"{stage}_{version}.jsonl")
+def run_file_name(stage: Stage, run: str) -> str:
+    """한 실행의 결과 파일 이름. 실행 폴더를 ARTIFACTS_DIR 로 정하기 전에 찾을 때도 쓴다."""
+    return f"{stage}_{run}.jsonl"
 
 
-def meta_path(stage: Stage, version: str) -> Path:
-    """실행 기록 (언제 · 어떤 문항 목록 · 어떤 검색 설정 · 어떤 모델명으로 돌렸는지)."""
-    return artifacts_dir("eval", f"{stage}_{version}.meta.json")
+def run_path(stage: Stage, run: str) -> Path:
+    """한 실행의 결과 파일 (문항당 한 줄). run 은 실행 이름 (run_name)."""
+    return artifacts_dir("eval", run_file_name(stage, run))
 
 
-def env_path(stage: Stage, version: str) -> Path:
-    """실행 환경 기록. 버전끼리 같은 환경에서 돌렸는지 확인하는 데 쓴다 (로컬 eval-run 은 쓰지 않는다)."""
-    return artifacts_dir("eval", f"{stage}_{version}.env.json")
+def meta_path(stage: Stage, run: str) -> Path:
+    """실행 기록 (언제 · 어떤 문항 목록 · 어떤 검색 설정 · 어떤 모델명 · 어떤 입력 조건으로 돌렸는지)."""
+    return artifacts_dir("eval", f"{stage}_{run}.meta.json")
+
+
+def env_path(stage: Stage, run: str) -> Path:
+    """실행 환경 기록. 실행끼리 같은 환경에서 돌렸는지 확인하는 데 쓴다 (로컬 eval-run 은 쓰지 않는다)."""
+    return artifacts_dir("eval", f"{stage}_{run}.env.json")
+
+
+def ragas_run_path(stage: Stage, run: str) -> Path:
+    """한 실행의 입력 지문 RAGAS 점수 파일 (문항당 한 줄씩 덧붙인다)."""
+    return artifacts_dir("eval", f"{stage}_{run}.ragas.jsonl")
 
 
 def checks_path() -> Path:
@@ -64,6 +114,41 @@ def checks_path() -> Path:
 def contexts_path() -> Path:
     """최종 문항의 검색 결과."""
     return artifacts_dir("eval", "final_contexts.jsonl")
+
+
+_SEARCH_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
+
+
+def search_path(name: str) -> Path:
+    """검색 설정 하나의 최종 문항 검색 결과. name 은 영어 소문자 · 숫자 · _ · - (예: bm25, bm25_vector_rerank).
+
+    Raises:
+      ValueError: 이름 형식이 맞지 않을 때.
+    """
+    if not _SEARCH_NAME.fullmatch(name):
+        raise ValueError(f"search name must match {_SEARCH_NAME.pattern}, got {name=}")
+    return artifacts_dir("eval", "search", f"{name}.jsonl")
+
+
+def search_names() -> list[str]:
+    """검색 결과가 저장된 검색 설정 이름 (이름순)."""
+    folder = artifacts_dir("eval", "search")
+    return sorted(p.stem for p in folder.glob("*.jsonl") if "." not in p.stem) if folder.exists() else []
+
+
+def ragas_path(name: str) -> Path:
+    """검색 설정 하나의 RAGAS 점수 파일."""
+    return search_path(name).with_suffix(".ragas.jsonl")
+
+
+def ragas_prompts_path() -> Path:
+    """언어를 바꾼 RAGAS 프롬프트 파일."""
+    return artifacts_dir("eval", "search", "ragas_prompts.json")
+
+
+def search_report_path() -> Path:
+    """검색 비교표 파일."""
+    return artifacts_dir("eval", "report_search.md")
 
 
 def question_types_path(stage: Stage) -> Path:
@@ -101,6 +186,21 @@ def consensus_path(stage: Stage) -> Path:
     return artifacts_dir("eval", f"judge_{stage}_consensus.csv")
 
 
+def llm_sheet_path(stage: Stage) -> Path:
+    """LLM 심판 판정 시트 (심판 값과 사람 검수 칸)."""
+    return artifacts_dir("eval", f"judge_{stage}_llm.csv")
+
+
+def llm_cache_path(stage: Stage) -> Path:
+    """심판 응답 저장 파일 (문항당 줄 여러 개, 요청 해시로 찾는다)."""
+    return artifacts_dir("eval", f"judge_{stage}_llm.jsonl")
+
+
+def llm_meta_path(stage: Stage) -> Path:
+    """심판 정보와 검수 문항 목록."""
+    return artifacts_dir("eval", f"judge_{stage}_llm.json")
+
+
 def unblinded_path(stage: Stage) -> Path:
     """가림을 푼 판정 파일."""
     return artifacts_dir("eval", f"judge_{stage}.csv")
@@ -109,6 +209,11 @@ def unblinded_path(stage: Stage) -> Path:
 def report_path(stage: Stage) -> Path:
     """비교표 파일."""
     return artifacts_dir("eval", f"report_{stage}.md")
+
+
+def report_html_path(stage: Stage) -> Path:
+    """한 페이지 보고서 파일."""
+    return artifacts_dir("eval", f"report_{stage}.html")
 
 
 def now() -> str:

@@ -47,15 +47,17 @@ def normalize(value: str | None, allowed: Sequence[str], where: str) -> str:
     return v
 
 
-def write_applies_sheet(stage: Stage, plan: JudgePlan, records_by_qid: Mapping[str, RunRecord]) -> None:
-    """해당 기준 시트를 만든다. 판정할 문항마다 한 행, 모델 답은 넣지 않는다."""
+def write_applies_sheet(
+    stage: Stage, plan: JudgePlan, records_by_qid: Mapping[str, RunRecord], values: Applies | None = None
+) -> None:
+    """해당 기준 시트를 만든다. 판정할 문항마다 한 행, 모델 답은 넣지 않는다. values 를 주면 그 값을 채워 쓴다 (LLM 심판)."""
     header = ["qid", "question", "reference_answer", "gold", *APPLIES_FIELDS]
     rows = []
     for q in plan.judged_qids:
         r = records_by_qid[q]
-        rows.append(
-            {"qid": q, "question": r.question, "reference_answer": r.reference_answer, "gold": gold_label(r.gold)}
-        )
+        row = {"qid": q, "question": r.question, "reference_answer": r.reference_answer, "gold": gold_label(r.gold)}
+        row.update({f"applies_{c}": v for c, v in (values or {}).get(q, {}).items()})
+        rows.append(row)
     write_csv(applies_path(stage), header, rows)
 
 

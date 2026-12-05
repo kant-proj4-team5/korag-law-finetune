@@ -38,7 +38,9 @@ def test_judge_sheet_shows_applies_but_editing_it_there_changes_nothing(fakes, a
     h.judge(artifacts, "dev", lambda v, q: "Y")
     h.edit_csv(artifacts / "judge_dev_j1.csv", lambda r: r.update({f"applies_{h.C}": "N"}))  # 답을 본 뒤 고침
     ev.compare("dev")
-    assert all(r[f"base_{h.C}"] == "Y" for r in h.read_csv(artifacts / "judge_dev.csv")[1])  # 해당 기준 시트 값으로 집계
+    assert all(
+        r[f"base_{h.C}"] == "Y" for r in h.read_csv(artifacts / "judge_dev.csv")[1]
+    )  # 해당 기준 시트 값으로 집계
 
 
 def test_changing_applies_after_judge_sheets_exist_is_refused(fakes, artifacts, h):

@@ -6,6 +6,7 @@ import pytest
 
 from common.constants import MAX_NEW_TOKENS
 from common.errors import DataValidationError, RetrievalError
+from common.types import QAItem
 
 
 def test_run_records_inputs_and_gold_location(fakes, artifacts, h):
@@ -85,6 +86,17 @@ def test_run_counts_eval_items_with_same_context_as_train(fakes, artifacts, h):
     h.evaluator(fakes, data=SameText()).run("final", "base")
     checks = json.loads((artifacts / "checks.json").read_text(encoding="utf-8"))
     assert checks["same_context_as_train"] == {"dev": 0, "final": 1} and checks["same_context_qids"]["final"] == ["f2"]
+
+
+def test_items_without_source_text_are_not_counted_as_same_context(fakes, artifacts, h):
+    class NoText(fakes.Data):
+        def gold_passages(self, item):
+            return [] if item.qid == "f2" else super().gold_passages(item)  # 지정 원문이 빈 평가 문항
+
+    exception = QAItem(qid="t2", split="train", sources=[], question="범위 밖 질문", answer="답할 수 없다")
+    h.evaluator(fakes, data=NoText([*fakes.Data().items, exception])).run("final", "base")
+    checks = json.loads((artifacts / "checks.json").read_text(encoding="utf-8"))
+    assert checks["same_context_as_train"] == {"dev": 0, "final": 0}
 
 
 def test_one_retrieval_error_is_recorded_and_shared_by_all_versions(fakes, artifacts, h):
