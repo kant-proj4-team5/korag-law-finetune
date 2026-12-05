@@ -42,4 +42,22 @@ def test_mock_pairs_evidence_is_in_gold_chunks():
     assert len(pairs) >= 3 and all(train[p.qid].gold_chunks for p in pairs)
 
 
+def test_base_train_file_is_told_apart_from_hard():
+    """기본 골든 파일만 기본 파일이다. _hard 처럼 이름 뒤에 붙인 파일은 아니다."""
+    from pathlib import Path
+
+    from data.korag import _is_base_file
+
+    assert _is_base_file(Path("law_golden_dataset_train.jsonl"), "train")
+    assert not _is_base_file(Path("law_golden_dataset_train_hard.jsonl"), "train")
+    assert not _is_base_file(Path("law_golden_dataset_dev.jsonl"), "train")
+
+
+def test_base_train_is_not_used_for_training_by_default():
+    """기본 골든 train 은 학습 문항에 넣지 않는 것이 기본값이다 (prompt.py 형식이 아니라서). 바꾸려면 TRAIN_INCLUDE_BASE 를 PR 로 바꾼다."""
+    from data.korag import TRAIN_INCLUDE_BASE
+
+    assert TRAIN_INCLUDE_BASE is False
+
+
 # TODO(data): 실제 구현 테스트 (페이지 번호 1부터, 머리말 제거가 본문을 지우지 않는지, 중복 PDF, 분할 규칙 등)
