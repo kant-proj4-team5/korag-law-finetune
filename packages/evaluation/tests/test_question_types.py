@@ -3,7 +3,7 @@ import json
 import pytest
 
 from common.errors import DataValidationError
-from evaluation.question_types import write_question_types
+from evaluation.question_types import golden_files, write_question_types
 
 
 def _golden(qa_dir, folder, rows):
@@ -17,7 +17,11 @@ def test_question_types_follow_run_order_from_golden_dataset(fakes, artifacts, h
     ev.run("dev", "base")
     qids = [r["qid"] for r in h.rows(artifacts / "dev_base.jsonl")]
     qa_dir = tmp_path / "qa"
-    _golden(qa_dir, "dev", [{"id": q, "question_type": "정보 추출" if i else "복합 질문"} for i, q in enumerate(reversed(qids))])
+    _golden(
+        qa_dir,
+        "dev",
+        [{"id": q, "question_type": "정보 추출" if i else "복합 질문"} for i, q in enumerate(reversed(qids))],
+    )
 
     path = write_question_types("dev", qa_dir)
 
@@ -40,8 +44,6 @@ def test_question_types_stop_when_golden_dataset_lacks_a_question(fakes, artifac
 
 
 def test_final_stage_reads_val_golden_folder(tmp_path):
-    from evaluation.question_types import golden_files
-
     _golden(tmp_path, "val", [])
     (tmp_path / "val" / "law_golden_dataset_val_extra.jsonl").write_text("", encoding="utf-8")
 

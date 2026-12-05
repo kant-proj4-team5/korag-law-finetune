@@ -13,22 +13,24 @@ import statistics
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal, get_args
 
 from common.types import Stage
 from evaluation.criteria import CRITERIA
 from evaluation.judge.merge import Judgment
 from evaluation.judge.plan import JudgePlan
 from evaluation.record import RunRecord
-from evaluation.run.checks import coverage_record, gold_coverage, retrieved_coverage
+from evaluation.run.checks import NO_GOLD, coverage_record, gold_coverage, retrieved_coverage
 from evaluation.text import bigrams, squash
 
 FOUR_WAY = ("둘 다 충족", "개선", "악화", "둘 다 미충족")
 EXCLUDED = ("호출 실패로 제외", "판정 미완료", "해당 기준 없음")
-CAUSES = ("실행 실패", "검색 근거 부족", "입력 구성 누락", "원인 대조 필요", "근거 해석 오류")
+Cause = Literal["실행 실패", "검색 근거 부족", "입력 구성 누락", "원인 대조 필요", "근거 해석 오류"]
 """실패 원인. 위에서부터 처음 해당하는 하나로 분류한다 (docs 평가 설계 '실패 원인 판정 순서').
 '원인 대조 필요'는 최종 평가에서 근거가 입력에 다 있는데 틀린 답이다. 지정 원문 재실행 결과로
 '다른 검색 지문의 영향'과 '근거 해석 오류'를 가른다. 개발 문항은 지정 원문만 넣으므로 바로 '근거 해석 오류'다."""
-NEEDS_CONTRAST = "원인 대조 필요"
+CAUSES: tuple[Cause, ...] = get_args(Cause)
+NEEDS_CONTRAST: Cause = "원인 대조 필요"
 
 Index = Mapping[str, Mapping[str, RunRecord]]
 """버전 → {문항: 실행 결과 행}."""
@@ -192,11 +194,12 @@ def satisfied(judgment: Judgment, version: str) -> bool | None:
     return all(judgment.answers[version][c] == "Y" for c in applicable)
 
 
-def failure_cause(stage: Stage, record: RunRecord, judgment: Judgment | None, version: str) -> str | None:
+def failure_cause(stage: Stage, record: RunRecord, judgment: Judgment | None, version: str) -> Cause | None:
     """직접 판정한 문항에서 이 버전의 답이 틀렸거나 실패한 원인. 맞았거나 아직 판정 전이면 None.
 
     근거 페이지가 여러 쪽이면 한 쪽이라도 검색 결과에 없을 때 검색 근거 부족, 검색은 다 됐지만 실제 입력에
-    한 쪽이라도 없을 때 입력 구성 누락으로 본다.
+    한 쪽이라도 없을 때 입력 구성 누락으로 본다. 근거 문서가 없는 예외 문항은 검색 · 입력 단계를 따질 수 없어
+    바로 근거 해석 오류로 센다 (지정 원문이 없어 원인 대조도 할 수 없다).
     """
     if not record.ok:
         return "실행 실패"
@@ -204,6 +207,8 @@ def failure_cause(stage: Stage, record: RunRecord, judgment: Judgment | None, ve
     if judgment is None or satisfied(judgment, version) is not False:
         return None
     # 여기부터는 미충족. 근거 페이지가 어디까지 갔는지로 검색 · 입력 단계 문제부터 가려낸다
+    if gold_coverage(record) == NO_GOLD:
+        return "근거 해석 오류"
     if stage == "final" and retrieved_coverage(record) != "전부":
         return "검색 근거 부족"
     if gold_coverage(record) != "전부":
@@ -220,29 +225,30 @@ def four_way(
     qids: Sequence[str] | None = None,
 ) -> Counter[str]:
     """기본(base) 대 학습(other) 4칸 집계와 제외 건수. qids 를 주면 그 문항만 (질문 유형별 집계)."""
-    # (base 충족, other 충족) → 칸. 한쪽만 충족이면 개선 · 악화다
-    outcome = {
-        (True, True): FOUR_WAY[0],
-        (False, True): FOUR_WAY[1],
-        (True, False): FOUR_WAY[2],
-        (False, False): FOUR_WAY[3],
-    }
-    counts: Counter[str] = Counter()
-    for q in plan.judged_qids if qids is None else qids:
-        # 제외 사유는 미충족에 섞지 않고 따로 센다 (호출 실패를 점수 0 으로 넣지 않는다)
-        if status[base][q] != "ok" or status[other][q] != "ok":
-            counts["호출 실패로 제외"] += 1
-            continue
-        jd = final[q]
-        if jd is None:
-            counts["판정 미완료"] += 1
-            continue
-        a, b = satisfied(jd, base), satisfied(jd, other)
-        if a is None:
-            counts["해당 기준 없음"] += 1
-            continue
-        counts[outcome[(a, b)]] += 1
-    return counts
+    return Counter(item_outcome(final, status, base, other, q) for q in (plan.judged_qids if qids is None else qids))
+
+
+_OUTCOME = {
+    (True, True): FOUR_WAY[0],
+    (False, True): FOUR_WAY[1],
+    (True, False): FOUR_WAY[2],
+    (False, False): FOUR_WAY[3],
+}
+"""(base 충족, other 충족) → 칸. 한쪽만 충족이면 개선 · 악화다."""
+
+
+def item_outcome(final: Final, status: Mapping[str, Mapping[str, str]], base: str, other: str, qid: str) -> str:
+    """한 문항이 4칸 중 어디인지, 또는 제외 사유 (FOUR_WAY · EXCLUDED 중 하나)."""
+    # 제외 사유는 미충족에 섞지 않고 따로 센다 (호출 실패를 점수 0 으로 넣지 않는다)
+    if status[base][qid] != "ok" or status[other][qid] != "ok":
+        return EXCLUDED[0]
+    jd = final[qid]
+    if jd is None:
+        return EXCLUDED[1]
+    a, b = satisfied(jd, base), satisfied(jd, other)
+    if a is None or b is None:  # 해당 기준은 문항마다 정하므로 한쪽만 None 일 수는 없다
+        return EXCLUDED[2]
+    return _OUTCOME[(a, b)]
 
 
 def criterion_counts(

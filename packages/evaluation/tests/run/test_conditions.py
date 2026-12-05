@@ -1,6 +1,7 @@
 """버전 간 비교 조건: 실행 환경 기록이 같아야 판정 시트 · 비교표를 만든다."""
 
 import json
+import re
 
 import pytest
 
@@ -32,7 +33,7 @@ def test_same_environment_is_written_in_the_report(fakes, artifacts, h):
     _write_env(artifacts, "base")
     _write_env(artifacts, "sft")  # 모델명(어댑터)은 달라도 된다
     report = ev.compare("dev")
-    assert "실행 환경 (모든 버전 같음): GPU NVIDIA L4 · torch 2.14.1, transformers 5.17.0" in report
+    assert "실행 환경 (모든 실행 같음): GPU NVIDIA L4 · torch 2.14.1, transformers 5.17.0" in report
 
 
 def test_report_marks_environment_unknown_without_records(fakes, artifacts, h):
@@ -54,7 +55,7 @@ def test_different_package_version_stops_report(fakes, artifacts, h):
     ev = _run_both(fakes, h)
     _write_env(artifacts, "base")
     _write_env(artifacts, "sft", packages={"torch": "2.15.0", "transformers": "5.17.0"})
-    with pytest.raises(DataValidationError, match="packages: base=torch=2.14.1"):
+    with pytest.raises(DataValidationError, match=re.escape("packages: base=torch=2.14.1")):
         ev.compare("dev")
 
 
@@ -72,4 +73,4 @@ def test_leftover_mock_run_is_not_checked(fakes, artifacts, h):
     _write_env(artifacts, "base")
     _write_env(artifacts, "sft")  # mock 에는 환경 기록이 없다
     ev.make_sheet("dev")
-    assert "실행 환경 (모든 버전 같음)" in ev.compare("dev")
+    assert "실행 환경 (모든 실행 같음)" in ev.compare("dev")

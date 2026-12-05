@@ -11,7 +11,8 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 from common.errors import DataValidationError, ProjectError
 from common.interfaces import DataProvider, Retriever
@@ -82,17 +83,37 @@ def prepare_contexts(
     path = contexts_path()
     key = search_key(data, retriever, top_k)
     if path.exists():  # 다른 버전이 먼저 검색해 둔 결과를 쓴다
-        rows = read_jsonl(path)  # 빈 파일이면 common.io.read_jsonl 이 DataValidationError 를 낸다
-        if [r["qid"] for r in rows] != [i.qid for i in items] or any(r.get("search") != key for r in rows):
-            raise DataValidationError(
-                f"{path} 는 다른 평가 문항이나 검색 설정({rows[0].get('search')})으로 만들었습니다. 지금: {key}. "
-                f"검색기를 바꿨다면 이 파일과 final_*.jsonl 을 지우고 모든 버전을 다시 실행하세요"
-            )
-        ctx = {r["qid"]: [Passage(**p) for p in r["passages"]] for r in rows}
-        errors = {r["qid"]: r["retrieval_error"] for r in rows if r.get("retrieval_error")}
-        return ctx, errors
+        return read_saved(path, items, key, hint="이 파일과 final_*.jsonl 을 지우고 모든 버전을 다시 실행하세요")
     if retriever is None:
         raise DataValidationError("final 평가에는 검색기가 필요합니다")
+    return search_once(retriever, top_k, items, key, path)
+
+
+def read_saved(
+    path: Path, items: Sequence[QAItem], key: Mapping[str, object] | None, *, hint: str
+) -> tuple[dict[str, list[Passage]], dict[str, dict[str, str]]]:
+    """저장된 검색 결과 (문항 → 지문, 문항 → 실패 기록). key 가 None 이면 검색 설정은 맞춰 보지 않는다.
+
+    Raises:
+      DataValidationError: 다른 평가 문항이나 검색 설정으로 만든 파일일 때. hint 는 그때 할 일이다.
+    """
+    rows = read_jsonl(path)  # 빈 파일이면 common.io.read_jsonl 이 DataValidationError 를 낸다
+    if [r["qid"] for r in rows] != [i.qid for i in items] or (
+        key is not None and any(r.get("search") != key for r in rows)
+    ):
+        raise DataValidationError(
+            f"{path} 는 다른 평가 문항이나 검색 설정({rows[0].get('search')})으로 만들었습니다. 지금: {key}. "
+            f"검색기를 바꿨다면 {hint}"
+        )
+    ctx = {r["qid"]: [Passage(**p) for p in r["passages"]] for r in rows}
+    errors = {r["qid"]: r["retrieval_error"] for r in rows if r.get("retrieval_error")}
+    return ctx, errors
+
+
+def search_once(
+    retriever: Retriever, top_k: int, items: Sequence[QAItem], key: Mapping[str, object], path: Path
+) -> tuple[dict[str, list[Passage]], dict[str, dict[str, str]]]:
+    """문항마다 질문만으로 한 번 검색해 path 에 저장하고 (문항 → 지문, 문항 → 실패 기록)을 돌려준다."""
     ctx: dict[str, list[Passage]] = {}
     errors: dict[str, dict[str, str]] = {}
     for i in items:
@@ -102,7 +123,7 @@ def prepare_contexts(
             logger.exception("qid=%s 검색 실패 [%s]", i.qid, e.code)
             ctx[i.qid], errors[i.qid] = [], {"error_code": e.code, "error": str(e)}
     rows = [
-        {"qid": q, "search": key, "passages": [p.model_dump() for p in ps], "retrieval_error": errors.get(q)}
+        {"qid": q, "search": dict(key), "passages": [p.model_dump() for p in ps], "retrieval_error": errors.get(q)}
         for q, ps in ctx.items()
     ]
     write_jsonl(path, rows)

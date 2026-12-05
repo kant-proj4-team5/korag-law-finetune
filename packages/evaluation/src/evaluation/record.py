@@ -7,6 +7,7 @@ Colab 노트북과 로컬 도구가 같은 파일을 읽는다. 예전에 쓴 �
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
@@ -17,6 +18,11 @@ Status = Literal["ok", "error"]
 
 PageKey = tuple[str, int]
 """근거 쪽 하나: (문서 id, 쪽 번호 1부터). 문항의 근거 문서가 여러 개일 수 있어 문서와 함께 센다."""
+
+PASSAGE_HEAD = re.compile(r"^\[S(\d+)\] \([^\n]*\)$", re.MULTILINE)
+"""지문 머리줄 `[S1] (상공회의소법.pdf 6쪽)` (생성 모듈 format_passages · A 형식 프롬프트). 번호가 1부터 이어지는 줄만 지문의 시작으로 본다."""
+QUESTION_TAIL = "\n\n질문:"
+"""마지막 지문 뒤에 붙는 질문 줄의 시작."""
 
 
 @dataclass(frozen=True)
@@ -37,7 +43,10 @@ def gold_of(item: QAItem) -> tuple[GoldSource, ...]:
 
 def page_keys(gold: Sequence[GoldSource]) -> tuple[PageKey, ...]:
     """근거 쪽 전체 (sources 순서, 문서마다 쪽 순서)."""
-    return tuple((g.doc_id, pg) for g in gold for pg in g.pages)
+    keys: list[PageKey] = []
+    for g in gold:
+        keys += [(g.doc_id, pg) for pg in g.pages]
+    return tuple(keys)
 
 
 def gold_label(gold: Sequence[GoldSource]) -> str:
@@ -195,6 +204,33 @@ class RunRecord:
         if self.prompt_sha256 is not None:
             out["prompt_sha256"] = self.prompt_sha256
         return out
+
+
+def input_passages(record: RunRecord) -> tuple[tuple[str, str], ...] | None:
+    """실제 입력(user 메시지)에 든 지문의 (머리줄, 본문) 목록 (준 순서). 입력이 없거나 지문 표기를 찾지 못하면 None.
+
+    used_ids 가 있으면 잘라 낸 지문 수가 그 수와 같아야 한다 (다르면 표기를 잘못 읽은 것이다).
+    """
+    users = [m.content for m in record.messages or () if m.role == "user"]
+    if not users:
+        return None
+    text = "\n".join(users)
+    heads: list[re.Match[str]] = []
+    for m in PASSAGE_HEAD.finditer(text):
+        if int(m.group(1)) == len(heads) + 1:
+            heads.append(m)
+    if not heads:
+        return None
+    out = []
+    for i, head in enumerate(heads):
+        end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
+        body = text[head.end() : end]
+        if i + 1 == len(heads) and (cut := body.rfind(QUESTION_TAIL)) >= 0:
+            body = body[:cut]
+        out.append((head.group(0), body.strip()))
+    if record.used_ids is not None and len(out) != len(record.used_ids):
+        return None
+    return tuple(out)
 
 
 def _passage_ref_json(p: PassageRef) -> dict[str, object]:

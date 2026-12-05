@@ -17,6 +17,8 @@ from evaluation.record import PageKey, RunRecord, gold_of, page_keys
 from evaluation.settings import STAGES
 from evaluation.text import squash
 
+NO_GOLD = "해당 없음"  # 근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등): 근거를 찾았는지 따질 대상이 아니다
+
 
 def items_hash(items: Sequence[QAItem]) -> str:
     """평가 문항 목록(qid 순서)의 해시. app/deliverables.py 의 eval_items_hash 와 같은 방식이다."""
@@ -33,10 +35,10 @@ def check_separation(data: DataProvider) -> dict[str, object]:
     evals = {s: data.load_eval_items(s) for s in STAGES}
     validate_split({"train": train, **evals})
     # 같은 PDF 가 다른 파일명으로 두 번 들어간 경우를 잡는다. 추출할 때 공백 · 줄바꿈이 달라질 수 있어 공백을 지우고 비교한다
-    train_contexts = {squash("".join(p.text for p in data.gold_passages(i))) for i in train}
+    # 근거 문서가 없는 예외 문항은 지정 원문이 빈 문자열이라 서로 같은 지문으로 잡히므로 비교에서 뺀다
+    train_contexts = {c for i in train if (c := _gold_text(data, i))}
     same = {
-        s: [i.qid for i in items if squash("".join(p.text for p in data.gold_passages(i))) in train_contexts]
-        for s, items in evals.items()
+        s: [i.qid for i in items if (c := _gold_text(data, i)) and c in train_contexts] for s, items in evals.items()
     }
     result = {
         "checked_at": now(),
@@ -50,26 +52,39 @@ def check_separation(data: DataProvider) -> dict[str, object]:
     return result
 
 
+def _gold_text(data: DataProvider, item: QAItem) -> str:
+    return squash("".join(p.text for p in data.gold_passages(item)))
+
+
 def gold_pages_in(item: QAItem, passages: Sequence[Passage]) -> list[PageKey]:
-    """근거 쪽 중 passages 에 들어 있는 쪽 (문서 · 쪽으로 맞춘다. chunk_id 는 검색기마다 다르다)."""
-    found = {(p.doc_id, p.page) for p in passages}
+    """근거 쪽 중 passages 에 들어 있는 쪽 (문서 · 쪽으로 맞춘다. chunk_id 는 검색기마다 다르다).
+
+    여러 쪽에 걸친 지문은 걸친 쪽 전부(Passage.all_pages)가 든 것으로 본다. pages 를 채우지 않은 지문은
+    시작 쪽(page)만 세므로, 둘째 쪽부터 근거인 문항은 근거가 입력에 있어도 '일부' · '없음'으로 셀 수 있다.
+    """
+    found: set[PageKey] = set()
+    for p in passages:
+        found.update((p.doc_id, n) for n in p.all_pages)
     return [k for k in page_keys(gold_of(item)) if k in found]
 
 
-def _coverage(found: Sequence[PageKey] | None, pages: Sequence[PageKey]) -> str | None:
+def coverage(found: Sequence[PageKey] | None, pages: Sequence[PageKey]) -> str | None:
+    """찾은 근거 쪽(found)이 근거 쪽(pages)을: 전부 / 일부 / 없음 / 해당 없음(근거 쪽 0개). found 가 None 이면 None."""
+    if not pages:  # 찾은 쪽 0개 = 근거 쪽 0개를 '전부'로 세지 않는다
+        return NO_GOLD
     if found is None:
         return None
     return "전부" if len(found) == len(pages) else ("일부" if found else "없음")
 
 
 def gold_coverage(record: RunRecord) -> str | None:
-    """근거 쪽이 실제 모델 입력에 들어갔는지: 전부 / 일부 / 없음. 모델을 부르지 못했으면 None."""
-    return _coverage(record.gold_pages_in_input, record.gold_pages)
+    """근거 쪽이 실제 모델 입력에 들어갔는지: 전부 / 일부 / 없음 / 해당 없음(근거 문서 없음). 모델을 부르지 못했으면 None."""
+    return coverage(record.gold_pages_in_input, record.gold_pages)
 
 
-def retrieved_coverage(record: RunRecord) -> str:
-    """근거 쪽이 검색 결과(모델에 준 지문)에 들어 있었는지: 전부 / 일부 / 없음."""
-    return _coverage(record.gold_pages_retrieved, record.gold_pages)
+def retrieved_coverage(record: RunRecord) -> str | None:
+    """근거 쪽이 검색 결과(모델에 준 지문)에 들어 있었는지: 전부 / 일부 / 없음 / 해당 없음(근거 문서 없음)."""
+    return coverage(record.gold_pages_retrieved, record.gold_pages)
 
 
 def coverage_record(records_by_version: Mapping[str, RunRecord]) -> RunRecord:
