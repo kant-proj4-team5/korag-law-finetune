@@ -30,7 +30,7 @@ class MockKeywordRetriever:
             if score > 0:
                 scored.append((score, p))
         scored.sort(key=lambda x: -x[0])
-        out = [Passage(chunk_id=f"{p.doc_id}-p{p.page}", doc_id=p.doc_id, source=p.source, page=p.page, text=p.text,
+        out = [Passage(chunk_id=f"{p.doc_id}-p{p.page}", doc_id=p.doc_id, source=p.source, page=p.page, pages=[p.page], text=p.text,
                        score=float(s), rank=r, doc_type=p.doc_type, metadata=p.metadata)
                for r, (s, p) in enumerate(scored[:k], start=1)]
         if not out:
