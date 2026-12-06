@@ -75,6 +75,24 @@ def test_prepare_data_does_not_need_corpus(monkeypatch):
     cli.main(["prepare-data"])  # 예외가 나면 실패
 
 
+def test_eval_search_commands_save_results_and_report(monkeypatch, isolated_artifacts, capsys):
+    """검색 비교 명령: 최종 문항 검색 결과를 이름별로 저장하고(같은 이름이면 다시 검색하지 않음) 비교표를 만든다."""
+    import data
+
+    monkeypatch.setattr(data, "create_data_provider", data.MockDataProvider)
+    monkeypatch.setenv("RETRIEVAL_VECTOR", "false")  # .env 의 벡터 · 리랭커 설정을 테스트가 쓰지 않게 (main 이 .env 를 읽음)
+    monkeypatch.setenv("RETRIEVAL_RERANK", "false")
+
+    cli.main(["eval-search", "--name", "bm25"])
+    assert (isolated_artifacts / "eval" / "search" / "bm25.jsonl").exists()
+    assert "'resumed': False" in capsys.readouterr().out
+    cli.main(["eval-search", "--name", "bm25"])
+    assert "'resumed': True" in capsys.readouterr().out
+
+    cli.main(["eval-search-compare"])
+    assert (isolated_artifacts / "eval" / "report_search.md").exists()
+
+
 def test_deliverables_do_not_report_false_done(monkeypatch, isolated_artifacts):
     """준비 안 된 것을 '완료'로 표시하지 않는다."""
     import data
