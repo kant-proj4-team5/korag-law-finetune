@@ -4,6 +4,8 @@
   eval-run --stage dev|final --version base|sft|dpo|mock
   eval-sheet --stage dev|final         사람 판정 시트
   eval-compare --stage dev|final       비교표
+  eval-search --name <이름>            검색 비교(보조): 지금 검색 설정(.env 의 RETRIEVAL_*)으로 최종 문항을 한 번 검색해 eval/search/<이름>.jsonl 에 저장
+  eval-search-compare                  검색 비교표 (eval/report_search.md). 검색 설정을 고르는 데는 쓰지 않는다
   build-sft-data                       파인튜닝용: sft_train.jsonl, sft_excluded.jsonl, dpo_pairs.jsonl, comparison_item.json
   check-deliverables                   발제문 결과물 점검
 """
@@ -20,11 +22,14 @@ from common import setup_logging
 from common.constants import MAX_NEW_TOKENS, MAX_TOTAL_TOKENS, MIN_PREFERENCE_PAIRS
 import data
 import generation
+import retrieval
 from common.errors import DataValidationError
 from common.interfaces import DataProvider, Generator
 from common.io import artifacts_dir, write_jsonl
 from common.tokens import count_prompt_tokens
 from common.types import Passage
+from evaluation.search.report import compare_search
+from evaluation.search.runs import run_search
 
 from . import deliverables, wiring
 from .tokenizer import get_token_counter
@@ -139,6 +144,9 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--stage", choices=["dev", "final"], required=True)
         if name == "eval-run":
             p.add_argument("--version", choices=list(wiring.VERSIONS), required=True)
+    p = sub.add_parser("eval-search")
+    p.add_argument("--name", required=True, help="검색 설정 이름. 결과는 eval/search/<이름>.jsonl (설정을 바꾸면 이름도 바꾼다)")
+    sub.add_parser("eval-search-compare")
     sub.add_parser("build-sft-data")
     sub.add_parser("check-deliverables")
     args = ap.parse_args(argv)
@@ -152,6 +160,13 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "build-sft-data":  # 데이터 + 생성 모듈만 필요 (검색기 불필요)
         count = get_token_counter()
         print(build_sft_data(data.create_data_provider(), generation.create_generator(count), count))
+        return
+    if args.cmd == "eval-search":  # 데이터 + 검색 모듈만 필요 (생성기 불필요). 같은 이름 · 같은 설정이면 다시 검색하지 않는다
+        dp = data.create_data_provider()
+        print(run_search(dp, retrieval.create_retriever(dp.load_corpus()), retrieval.DEFAULT_TOP_K, args.name))
+        return
+    if args.cmd == "eval-search-compare":  # 저장된 검색 결과만 읽는다 (RAGAS 는 평가 README 의 명령으로)
+        print(compare_search(data.create_data_provider()))
         return
     a = wiring.build(version=getattr(args, "version", None))
     if args.cmd == "eval-run":

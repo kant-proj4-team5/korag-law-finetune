@@ -204,7 +204,9 @@
    "cli": [
     "uv run python -m app.cli eval-run --stage dev|final --version base|sft|dpo|mock",
     "uv run python -m app.cli eval-sheet --stage dev|final",
-    "uv run python -m app.cli eval-compare --stage dev|final"
+    "uv run python -m app.cli eval-compare --stage dev|final",
+    "uv run python -m app.cli eval-search --name <이름>",
+    "uv run python -m app.cli eval-search-compare"
    ],
    "types": [
     "QAItem",
