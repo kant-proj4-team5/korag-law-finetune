@@ -4,4 +4,7 @@
 - applies.py  해당 기준 시트(모델 답 없이 Y/N), 잠금 · 잠금 확인, 칸 값 검사
 - sheet.py    두 단계(해당 기준 시트 → 판정자 시트), 시트를 다시 만들 때 이전 판정 옮기기
 - merge.py    시트 읽기(Judgment), 겹쳐 판정 비교 · 합의 (답 판정 칸만)
+- llm.py      LLM 심판: 해당 기준 · 답변 판정을 gpt-5.6-luna 가 채운다 (python -m evaluation.judge.llm)
+- client.py   LLM 심판 호출: OpenAI 호환 클라이언트, 다시 부를 수 있는 호출 오류
+- review.py   LLM 심판 판정 시트 · 검수 문항 · 사람 값 우선 최종 판정 · 일치율
 """

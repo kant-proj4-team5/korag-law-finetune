@@ -58,7 +58,13 @@ class FakeData:
 
     def gold_passages(self, item):
         return [
-            Passage(chunk_id=f"{s['doc_id']}-{p}-gold", doc_id=s["doc_id"], source=s["doc"], page=p, text=PAGES[(s["doc_id"], p)])
+            Passage(
+                chunk_id=f"{s['doc_id']}-{p}-gold",
+                doc_id=s["doc_id"],
+                source=s["doc"],
+                page=p,
+                text=PAGES[(s["doc_id"], p)],
+            )
             for s in item.sources
             for p in s["pages"]
         ]
@@ -209,8 +215,10 @@ def _key(artifacts, stage):
 def _fill_applies(stage, value="Y"):
     """해당 기준 시트를 채운다. value 는 'Y' · 'N' 이거나 qid → 'Y'/'N' 함수 (모든 기준에 같은 값)."""
     pick = value if callable(value) else (lambda q: value)
-    _edit_csv(artifacts_dir("eval", f"judge_{stage}_applies.csv"),
-              lambda row: row.update({k: pick(row["qid"]) for k in row if k.startswith("applies_")}))
+    _edit_csv(
+        artifacts_dir("eval", f"judge_{stage}_applies.csv"),
+        lambda row: row.update({k: pick(row["qid"]) for k in row if k.startswith("applies_")}),
+    )
 
 
 def _sheets(ev, stage, applies="Y"):

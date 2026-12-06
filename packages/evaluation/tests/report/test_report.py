@@ -4,6 +4,8 @@ import json
 
 from common.constants import MAX_NEW_TOKENS
 from evaluation import CRITERIA
+from evaluation.record import RunRecord
+from evaluation.report.tally import char_f1, source_overlap, unsupported_citations, value_match
 
 
 def test_criteria_have_names_and_descriptions():
@@ -15,9 +17,10 @@ def test_compare_counts_four_way_and_keeps_failures_out(fakes, artifacts, h):
     table = {("base", "d1"): "Y", ("base", "d2"): "N", ("sft", "d1"): "N", ("sft", "d2"): "Y", ("base", "d3"): "Y"}
     h.judge(artifacts, "dev", lambda v, q: table[(v, q)])
     report = ev.compare("dev")
-    assert "### 4칸 집계: base 대 sft (분모 2)" in report
+    assert "### 4칸 집계\n\n|  | 파인튜닝 (base VS sft) |" in report
     assert "| 개선 | 1 |" in report and "| 악화 | 1 |" in report and "| 둘 다 충족 | 0 |" in report
-    assert "호출 실패로 제외 1" in report and "판정 미완료 0" in report
+    assert "| 분모 (4칸 합) | 2 |" in report
+    assert "| 제외: 호출 실패로 제외 | 1 |" in report and "| 제외: 판정 미완료 | 0 |" in report
     assert f"| {h.C} | {CRITERIA[h.C]} | 2 / 3 | 1 / 2 |" in report  # 분모 = 응답 성공 · 판정 완료 문항
     assert "| base | 0 | 0 | 0 | 1 | 1 |" in report and "| sft | 1 | 0 | 0 | 1 | 2 |" in report  # 개발 문항 실패 원인
 
@@ -115,42 +118,46 @@ def test_report_shows_answer_length_ratio_and_source_overlap(fakes, artifacts, h
 
 
 def test_source_overlap_ignores_the_question_text():
-    from evaluation.report.tally import source_overlap
-
     row = _row("기한은 7일 이내", "참고", "신고는 7일 이내에 한다", question="기한은?")
     # 질문 문장을 빼고 보므로 '기한' 조각은 겹침으로 세지 않는다
-    assert round(source_overlap(row), 2) == round(len({"7일", "일이", "이내"}) / len({"기한", "한은", "은7", "7일", "일이", "이내"}), 2)
+    assert round(source_overlap(row), 2) == round(
+        len({"7일", "일이", "이내"}) / len({"기한", "한은", "은7", "7일", "일이", "이내"}), 2
+    )
 
 
 def _row(answer, reference, context, question="질문?"):
     """지표 계산용 실행 결과 한 줄 (응답 성공, user 메시지 = 지문 + 질문)."""
-    from evaluation.record import RunRecord
-
-    return RunRecord.from_json({
-        "qid": "q", "stage": "dev", "version": "base", "question": question, "reference_answer": reference,
-        "gold": {"doc_id": "d", "source": "d.pdf", "pages": [1]}, "retrieved_ids": [], "retrieved": [],
-        "gold_pages_retrieved": [], "gold_pages_in_input": [], "context_sha256": None, "status": "ok", "answer": answer,
-        "messages": [{"role": "user", "content": f"본문: {context}\n질문: {question}"}],
-    })
+    return RunRecord.from_json(
+        {
+            "qid": "q",
+            "stage": "dev",
+            "version": "base",
+            "question": question,
+            "reference_answer": reference,
+            "gold": {"doc_id": "d", "source": "d.pdf", "pages": [1]},
+            "retrieved_ids": [],
+            "retrieved": [],
+            "gold_pages_retrieved": [],
+            "gold_pages_in_input": [],
+            "context_sha256": None,
+            "status": "ok",
+            "answer": answer,
+            "messages": [{"role": "user", "content": f"본문: {context}\n질문: {question}"}],
+        }
+    )
 
 
 def test_value_match_counts_numbers_in_both_reference_and_context():
-    from evaluation.report.tally import value_match
-
     row = _row("개회일 10일 전에 알린다", "개회일 10일 전에 알리고 7일 이내 답한다", "개회일 10일 전 … 7일 이내 … 30일")
     assert value_match(row) == (1, 2)  # 10일 은 있고 7일 은 빠짐. 30일 은 참고 답에 없어 세지 않는다
 
 
 def test_unsupported_citations_lists_articles_not_in_context():
-    from evaluation.report.tally import unsupported_citations
-
     row = _row("제16조 와 제 99 조 에 따라", "참고", "제16조 ② 개회일 10일 전")
     assert unsupported_citations(row) == ["제99조"]
 
 
 def test_char_f1_is_one_for_same_text_and_none_without_answer():
-    from evaluation.report.tally import char_f1
-
     assert char_f1(_row("가나다", "가 나 다", "x")) == 1.0
     assert char_f1(_row("", "가나다", "x")) is None
 
@@ -159,15 +166,19 @@ def test_report_breaks_down_by_question_type_when_types_file_exists(fakes, artif
     ev = h.dev_runs(fakes)
     assert "dev_question_types.json 없음" in ev.compare("dev")
     (artifacts / "dev_question_types.json").write_text(
-        json.dumps({"d1": "정보 추출", "d2": "정보 추출", "d3": "복합 질문"}, ensure_ascii=False), encoding="utf-8")
+        json.dumps({"d1": "정보 추출", "d2": "정보 추출", "d3": "복합 질문"}, ensure_ascii=False), encoding="utf-8"
+    )
     h.judge(artifacts, "dev", lambda v, q: "N" if (v, q) == ("sft", "d3") else "Y")
     report = ev.compare("dev")
-    assert "| 복합 질문 | 1 | 0 | 0 | 1 | 0 | 0 |" in report and "| 정보 추출 | 2 | 2 | 0 | 0 | 0 | 0 |" in report
+    assert "| 질문 유형 | 판정 문항 | 파인튜닝 (base VS sft)<br>개선 | 파인튜닝 (base VS sft)<br>악화 |" in report
+    page = (artifacts / "report_dev.html").read_text(encoding="utf-8")
+    # 머리글 2단: 윗줄은 비교 이름 한 칸(개선 · 악화 두 열), 아랫줄은 개선 · 악화
+    assert '<th rowspan="2">질문 유형</th>' in page and '<th colspan="2">파인튜닝 (base VS sft)</th>' in page
+    assert '<th class="num">개선</th><th class="num">악화</th>' in page
+    assert "| 복합 질문 | 1 | 0 | 1 |" in report and "| 정보 추출 | 2 | 0 | 0 |" in report
 
 
 def test_value_and_citation_checks_do_not_match_inside_other_numbers():
-    from evaluation.report.tally import unsupported_citations, value_match
-
     assert value_match(_row("11일 이내", "1일 이내", "1일 이내 … 11일")) == (0, 1)
     row = _row("제1조 와 제7조의2 에 따라", "참고", "제10조 · 제7조의2 · 제1조의2")
     assert unsupported_citations(row) == ["제1조"]  # 지문의 제10조 · 제1조의2 는 제1조 가 아니다
