@@ -2,12 +2,17 @@
 
 법령: 항 하나 = 청크 하나 (항이 없는 조는 조 통째, 조각 상한을 넘는 항은 호 단위로). 항 조각마다 조 머리말 '제N조(제목)'을 붙인다.
       개정 표시 · 장 제목 · 삭제 조문은 지우고, 목차는 근거로 쓰는 질문이 있어 점선만 지운 작은 청크로 남긴다.
-사례집: 질의요지 · 이유는 PDF 들여쓰기로 찾은 실제 문단 하나 = 청크 하나 (짧은 문단은 다음 문단에 붙이고, 긴 문단은 문장으로 나눈다).
-        회답과 관계법령은 사례마다 한 청크 (청크 상한을 넘을 때만 나눈다. 관계법령은 법령 · 부칙 경계에서 먼저,
-        그래도 넘으면 조문 · 별표 경계에서 나누고, 청크에 든 법령명 · 조문을 description 필드에 남긴다).
+사례집: 구성마다 나눈다. 질의제목 · 안건번호는 청크 머리말에만 둔다.
+        질의요지 · 이유는 PDF 들여쓰기로 찾은 실제 문단 하나 = 청크 하나 (짧은 문단은 다음 문단에 붙이고, 긴 문단은 문장 →
+        절(쉼표) → 띄어쓰기 경계에서 나눈다. '가. 질의 가에 대해' 소제목은 다음 문단과 묶는다). 회답은 사례마다 한 청크.
+        관계법령은 조문 · 별표 하나 = 청크 하나 (짧은 조문은 같은 법령의 다음 조문에 붙인다). 넘치면 항 → 호(별표는 항목)
+        경계에서, 그래도 넘치는 항목 하나는 괄호 밖 쉼표 · '~경우에는/때에는' 뒤에서 나누고, 법령명 · 조문을 description 에 남긴다.
         관계법령은 법령명 줄 다음 줄이 제목 괄호가 붙은 조문이나 별표 · 별지일 때만 시작으로 본다.
         연혁 표시가 붙은 법령명 · 부칙 제목('구 「…」(… 시행된 것)')은 두 줄에 걸쳐도 제목으로 본다.
-        각주 줄(쪽 아래 구분선 밑 작은 글씨. 번호 없는 둘째 줄 포함)과 본문에 남은 각주 번호는 지운다.
+        사례집 청크는 검색 머리말까지 리랭커 입력 한도(RERANK_LIMIT) 안으로 나눠 리랭커가 끝까지 읽게 한다.
+        목차 · 장 표지 · 장 옆 색인 · 뒤표지(판권 면), 각주 줄(쪽 아래 구분선 밑 작은 글씨. 번호 없는 둘째 줄 포함)과
+        본문에 남은 각주 번호는 지운다. 본문이 같은 청크는 지우지 않고 dup_of 에 앞 청크 id 를 적는다.
+        PDF 안에 글이 위아래 순서와 다르게 저장된 쪽은 블록 순서를 바로잡고, 한글 수식 글꼴 글자는 식으로 되살린다.
 같은 조 · 같은 사례의 조각은 group 이 같다 (검색 후 합치기 · 회답 붙이기에 쓴다).
 이미지 OCR 은 기본으로 끈다 (기존 ocr_chunks_*.jsonl 을 덮어쓰지 않는다). --ocr-images 로 다시 만들 수 있다.
 """
@@ -57,7 +62,7 @@ DELETED = re.compile(r"^제\d+조(?:의\d+)?\s*삭제(?:\s|$)")
 NUMBER_ONLY = re.compile(r"^제\d+조(?:의\d+)?$")
 BRACKET_HEADING = re.compile(r"^제\d+조(?:의\d+)?\s*\[.+\]$")
 APPENDIX = re.compile(r"^\[(?:별표|별지|서식)")
-PARAGRAPH = re.compile(r"^[①-⑳㉑-㉟]")
+PARAGRAPH = re.compile(r"^[①-⑳㉑-㉟㊱-㊿]")
 ITEM = re.compile(r"^[1-9]\d{0,2}(?:의[1-9]\d{0,2})?\.(?=\s|$)")
 SUBITEM = re.compile(r"^[가-힣]\.(?=\s|$)")
 TOC_LEADER = re.compile(r"·{4,}")
@@ -66,11 +71,37 @@ TokenCount = Callable[[str], int]
 
 PART_LIMIT = 350  # 항 · 문단 조각 최대 토큰 (검색 머리말 제외)
 MIN_PARAGRAPH_TOKENS = 60  # 이보다 짧은 사례집 문단은 다음 문단에 붙인다
+RERANK_LIMIT = 512  # 리랭커 입력 한도. 리랭커가 끝까지 읽도록 사례집 청크(검색 머리말 포함)를 이 토큰 안으로 나눈다
+# 사례집 장 이름. 장이 바뀌는 쪽의 옆 색인이 관계법령 끝 줄로 들어온다
+CHAPTER_NAMES = {'기획재정･금융･공정거래', '산업통상자원･중소기업', '교육･여성가족･문화체육관광', '국방･국가보훈', '행정자치･인사･안전',
+                 '보건복지･식품의약품', '환경･고용노동', '국토교통', '농림축산･산림･해양수산', '기타'}
+COLOPHON = re.compile(r"^편집\s*[ㆍ･·]\s*발행$")  # 뒤표지(판권 면) 표시 줄
+# 한글 수식 글꼴(HyhwpEQ)이 유니코드 사설 영역 글자로 나온 것 (578쪽 '[별표 1]' 계산식을 PDF 그림과 대조해 정했다).
+HWP_EQUATION = str.maketrans({"\ue067": "Σ", "\ue0ed": "i", "\ue047": "=", "\ue034": "1", "\ue0f2": "n",
+                              "\ue00f": "P", "\ue00c": "M", "\ue0e5": "a"})
+PRIVATE_USE = "[\ue000-\uf8ff]"
+# Σ · 아래끝 · 위끝 · 분자 · 분모가 줄마다 따로 나온 모양 (Swa = Σ(i=1~n) Pia/Mia × 10,000)
+SIGMA_FRACTION = re.compile(rf"\ue067[ \t]*\n({PRIVATE_USE}+)[ \t]*\n({PRIVATE_USE}+)[ \t]*\n({PRIVATE_USE}+)[ \t]*\n({PRIVATE_USE}+)")
+CASE_SUBHEADING = re.compile(r"^[가-하]\.\s*질의\s*[가-하]에\s*대(?:해|하여)$")  # '나. 질의 나에 대해'
 
+def _spaced(*words: str) -> str:
+    """PDF 줄바꿈이 낱말 중간에 들어가도('<개\\n정 2021. 1. 5.>') 맞도록 글자 사이 공백 · 줄바꿈을 허용한다."""
+    return "|".join(r"\s*".join(word) for word in words)
+
+
+DATE_MARK = r"\d{4}\s*[.ㆍ][\d.,ㆍ\s]*"  # '2021. 6. 8.', '2013. 3. 23., 2014. 6. 25.', 옛 형식 '1994ㆍ2ㆍ14'
 AMENDMENT = re.compile(
-    r"<(?:개정|신설|전문개정|타법개정|제목개정|본조신설|시행일)[^>]*>"
-    r"|\[(?:본조신설|전문개정|제목개정|종전|시행일|본조제목개정)[^\]]*\]"
+    rf"<(?:{_spaced('개정', '신설', '전문개정', '타법개정', '제목개정', '본조신설', '시행일')})[^>]*>"
+    rf"|\[(?:{_spaced('본조신설', '전문개정', '제목개정', '종전', '시행일', '본조제목개정')})[^\]]*\]\]?"  # ']]' 는 PDF 오타 (환경부 직제 6쪽)
+    # 2026-12-04: 조 이동 표시('[제2조에서 이동 <2021. 6. 8.>]')와 날짜만 있는 개정 표시('② 삭제 <2021. 6. 8.>')도 지운다
+    rf"|\[[^\[\]]*이동\s*<{DATE_MARK}>\]"
+    rf"|<{DATE_MARK}>"
 )
+# 다른 조로 옮겨 비어 있는 조: '제4조' 줄 다음에 '[종전 제4조는 제2조의2로 이동 <2020. 8. 25.>]' 만 있다
+MOVED_NOTE = re.compile(r"^\[종전\s*제\d+조(?:의\d+)?는.*이동")
+# 법제처 PDF 의 시행일 줄: 조 끝에 '[시행일: 2024. 7. 10.] 제30조' 처럼 붙어, 바로 앞 조(또는 그 항 · 호)가 그날부터 시행됨을 뜻한다.
+# 같은 조가 지금 조문과 시행 예정 조문 두 벌로 실린 경우 뒤 벌에 붙는다. 본문에서 빼고 그 조 청크 머리말에 붙인다.
+EFFECTIVE_DATE = re.compile(r"^\[시행일\s*:\s*(\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.)\]\s*(제\d+조(?:의\d+)?.*)$")
 TOC_DOTS = re.compile(r"·{2,}\s*\d*")
 SENTENCE_BREAK = re.compile(r"(?:[다요까]\.|\?)[\"'”’」』)]*\s*$")
 FOOTNOTE = re.compile(r"^\s*(\d{1,4})\)\s")
@@ -507,6 +538,43 @@ def normalize_spaces(text: str) -> str:
     return re.sub(r"[ \t\u00a0]{2,}", " ", text)
 
 
+# 법제처 PDF 는 ⑮ 까지는 일반 글꼴 원문자를 쓰고 ⑯ 부터는 CombiNumerals 글꼴로 그린다. 글자로 뽑으면 '1^'(⑯) · '2)'(⑳) 처럼
+# 십의 자리 숫자 + 일의 자리 기호(! @ # $ % ^ & * ( ) = 1 … 9 0) 두 글자가 나와 항 경계를 놓친다 (데이터 파트 요청 2026-12-04).
+COMBI_UNITS = "!@#$%^&*()"
+COMBI_CODE = re.compile(r"([0-9])([!@#$%^&*()])")
+
+
+def combi_numeral(text: str) -> str:
+    """CombiNumerals 글꼴 글자('1^')를 원문자(⑯)로 바꾼다. 바꾸지 못한 글자가 남으면 멈춘다."""
+    def circled(m: re.Match) -> str:
+        n = int(m.group(1)) * 10 + (COMBI_UNITS.index(m.group(2)) + 1) % 10
+        if 1 <= n <= 20:
+            return chr(0x2460 + n - 1)  # ①-⑳
+        if 21 <= n <= 35:
+            return chr(0x3251 + n - 21)  # ㉑-㉟
+        if 36 <= n <= 50:
+            return chr(0x32B1 + n - 36)  # ㊱-㊿
+        raise ValueError(f"CombiNumerals 글자를 원문자로 바꿀 수 없습니다: {m.group(0)!r}")
+
+    out = COMBI_CODE.sub(circled, text)
+    if re.search(r"[0-9!@#$%^&*()]", out):
+        raise ValueError(f"CombiNumerals 글자를 원문자로 바꿀 수 없습니다: {text!r}")
+    return out
+
+
+def span_text(span: dict) -> str:
+    return combi_numeral(span["text"]) if "CombiNumerals" in span["font"] else span["text"]
+
+
+def law_page_lines(page) -> list[str]:
+    """법령 쪽의 줄. page.get_text("text") 와 같은 줄을 span 에서 이어 만들되 CombiNumerals 글자만 원문자로 바꾼다.
+    (2026-12-04 확인: 법령 1,214쪽 모두 바꾸기 전 줄이 get_text("text") 와 같다.)"""
+    import pymupdf
+
+    return ["".join(span_text(span) for span in line["spans"])
+            for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"] for line in block.get("lines", ())]
+
+
 def footnote_rule_top(page) -> float | None:
     """사례집 각주 구분선(왼쪽 여백에서 시작하는 짧은 가로선)의 y. 없으면 None."""
     width = page.rect.width
@@ -518,6 +586,54 @@ def footnote_rule_top(page) -> float | None:
     return min(tops, default=None)
 
 
+def reading_order(blocks: list[dict], height: float, rule_top: float | None) -> list[dict]:
+    """PDF 안에 글이 위에서 아래 순서로 저장되지 않은 쪽을 바로잡는다 (예: 578쪽은 아래 '건축법 시행령' 이
+    위쪽 별표 뒷부분보다 먼저 저장돼, 별표 뒷부분이 건축법 시행령 이름표로 들어갔다).
+    저장 순서대로 본문 블록을 잇다가 위로 60pt 넘게 되돌아가면 새 묶음을 시작한다. 두 묶음의 블록이 세로로 하나도 겹치지 않을 때만
+    (표의 옆 칸처럼 나란히 놓인 것이 아닐 때만) y 순서로 합친다. 묶음 안 순서(표 칸 순서)는 그대로 둔다.
+    바뀌는 쪽에서는 머리글 · 쪽 번호 · 각주 블록을 맨 뒤에 원래 순서로 둔다. 바뀌지 않는 쪽은 블록 순서를 건드리지 않는다."""
+    def body_range(block: dict) -> tuple[float, float] | None:
+        ys = [
+            (line["bbox"][1], line["bbox"][3])
+            for line in block.get("lines", ())
+            if "".join(span["text"] for span in line["spans"]).strip()
+            and height * 0.095 <= line["bbox"][1] <= height * 0.90
+            and not (rule_top is not None and line["bbox"][1] > rule_top
+                     and max(span["size"] for span in line["spans"]) < FOOTNOTE_MAX_SIZE)
+        ]
+        return (min(y[0] for y in ys), max(y[1] for y in ys)) if ys else None
+
+    body, rest = [], []
+    for block in blocks:
+        span_range = body_range(block)
+        (body if span_range else rest).append((span_range, block))
+    runs: list[list] = []
+    for item in body:
+        if not runs or item[0][0] < runs[-1][-1][0][0] - 60:
+            runs.append([])
+        runs[-1].append(item)
+    merged, changed = runs[0] if runs else [], False
+    for run in runs[1:]:
+        overlap = [k for k, (a, _) in enumerate(merged) if any(a[0] < b[1] and b[0] < a[1] for b, _ in run)]
+        if overlap:
+            # 나란히 놓인 묶음(표의 옆 칸 · 옆 그림)은 겹치는 마지막 블록 바로 뒤에 둔다 (176쪽 내지 1쪽 옆 내지 2쪽)
+            merged = merged[:overlap[-1] + 1] + run + merged[overlap[-1] + 1:]
+            continue
+        out, i, j = [], 0, 0
+        while i < len(merged) and j < len(run):
+            if run[j][0][0] < merged[i][0][0]:
+                out.append(run[j])
+                j += 1
+            else:
+                out.append(merged[i])
+                i += 1
+        merged = out + merged[i:] + run[j:]
+        changed = True
+    if not changed:
+        return blocks
+    return [block for _, block in merged] + [block for _, block in rest]
+
+
 def read_casebook_page(page) -> tuple[list[str], set[int], set[int], int]:
     import pymupdf
 
@@ -527,10 +643,11 @@ def read_casebook_page(page) -> tuple[list[str], set[int], set[int], int]:
     # 각주는 구분선 밑에 작은 글씨(8.5pt, 본문 10.8pt)로 온다. 번호 '352)' 로 시작하는 첫 줄만이 아니라
     # 번호 없는 둘째 줄('참조' 등)까지 각주로 표시해 본문에 남지 않게 한다.
     rule_top = footnote_rule_top(page)
-    for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]:
+    blocks = reading_order(page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"], height, rule_top)
+    for block in blocks:
         for line in block.get("lines", ()):
             x, top, _, bottom = line["bbox"]
-            text = normalize_spaces("".join(span["text"] for span in line["spans"]))
+            text = normalize_spaces("".join(span_text(span) for span in line["spans"]))
             content = text.strip()
             if rule_top is not None and top > rule_top and content and max(span["size"] for span in line["spans"]) < FOOTNOTE_MAX_SIZE:
                 footnote_lines.add(len(lines))
@@ -569,7 +686,7 @@ def read_pdf(
             if doc_id == CASEBOOK_ID:
                 lines, starts, footnotes, removed = read_casebook_page(page)
             else:
-                lines = [normalize_spaces(line) for line in page.get_text("text").splitlines()]
+                lines = [normalize_spaces(line) for line in law_page_lines(page)]
 
             if doc_id != CASEBOOK_ID and len(lines) > 1 and LAW_HEADER.fullmatch(lines[0].strip()):
                 title = title or lines[1].strip()
@@ -689,7 +806,26 @@ def strip_footnote_marks(text: str, numbers: set[str]) -> str:
     if not numbers:
         return text
     alternatives = "|".join(sorted(numbers, key=len, reverse=True))
-    return re.sub(rf"(?<=[^\d\s목호])(?:{alternatives})\)(?!\d)", "", text)
+    long_numbers = "|".join(sorted((n for n in numbers if len(n) >= 3), key=len, reverse=True))
+    for _ in range(3):  # '결정180)181)' 처럼 붙은 번호는 뒤 번호를 지운 다음 앞 번호를 지운다
+        before = text
+        text = re.sub(rf"(?<=[^\d\s목호])(?:{alternatives})\)(?!\d)", "", text)
+        if long_numbers:  # 목 · 호 번호는 두 자리를 넘지 않으므로 세 자리 이상은 각주 번호다
+            text = re.sub(rf"(?<=[목호])(?:{long_numbers})\)(?!\d)", "", text)
+        if text == before:
+            break
+    return text
+
+
+def restore_equation(text: str) -> str:
+    """수식 글꼴 글자를 읽을 수 있는 식으로 바꾼다. 원문 줄(검증 대상)은 그대로 두고 청크 본문만 바꾼다.
+    Σ · 아래끝 · 위끝 · 분자 · 분모가 줄마다 따로 나온 것을 'Σ(i=1~n) Pia/Mia' 한 줄로 합친다. 풀지 못한 글자가 남으면 멈춘다."""
+    text = SIGMA_FRACTION.sub(
+        lambda m: "Σ({}~{}) {}/{}".format(*(group.translate(HWP_EQUATION) for group in m.groups())), text)
+    text = text.translate(HWP_EQUATION)
+    if re.search(PRIVATE_USE, text):
+        raise ValueError(f"풀지 못한 수식 글자가 있습니다: {text[:80]!r}")
+    return text
 
 
 class ChunkWriter:
@@ -715,7 +851,7 @@ class ChunkWriter:
         self.removed_by_reason[reason] += len(lines)
 
     def add(self, kind: str, lines: list[Line], text: str, heading: str, **fields) -> None:
-        text = text.strip()
+        text = restore_equation(text.strip())
         if not lines:
             return
         if not text:
@@ -774,6 +910,11 @@ def law_chunks(document: dict, blocks: list[Block], writer: ChunkWriter) -> None
 
         writer.remove("chapter_heading", [line for line in lines if CHAPTER.match(line.text.lstrip())])
         body_lines = [line for line in lines if not CHAPTER.match(line.text.lstrip())]
+        moved = {id(line) for index, line in enumerate(body_lines) if NUMBER_ONLY.fullmatch(line.text.strip())
+                 and index + 1 < len(body_lines) and MOVED_NOTE.match(body_lines[index + 1].text.strip())}
+        if moved:
+            writer.remove("moved_article", [line for line in body_lines if id(line) in moved])
+            body_lines = [line for line in body_lines if id(line) not in moved]
         if not body_lines:
             continue
         body = clean_text(joined(body_lines)).lstrip()
@@ -795,21 +936,45 @@ def law_chunks(document: dict, blocks: list[Block], writer: ChunkWriter) -> None
             fields["dup_of"] = duplicate
         first_by_article.setdefault(block.number, writer.next_id())
 
-        head = f"{art_no}({block.title}) " if block.title else f"{art_no} "
-        heading = search_heading(doc, art_no, block.title)
+        # 시행일 줄은 본문에서 빼고 이 조의 모든 청크 머리말에 붙인다 (두 벌로 실린 조의 지금 조문과 시행 예정 조문을 가른다).
+        notes = []
+        for line in body_lines:
+            if match := EFFECTIVE_DATE.match(line.text.strip()):
+                date, refs = normalize_spaces(match[1]), normalize_spaces(match[2]).strip()
+                if ARTICLE_NUMBER.match(refs)[0] != art_no:
+                    raise ValueError(f"{document['doc_id']}: 시행일 줄이 다른 조를 가리킵니다 ({art_no}: {line.text.strip()!r})")
+                notes.append((line, f"[시행일: {date}]" if refs == art_no else f"[시행일: {date}] {refs}"))
+        if notes:
+            writer.remove("effective_date_heading", [line for line, _ in notes])
+            moved = {id(line) for line, _ in notes}
+            body_lines = [line for line in body_lines if id(line) not in moved]
+        label = " ".join(note for _, note in notes)
+
+        title_part = f"{art_no}({block.title})" if block.title else art_no
+        head = f"{title_part} {label} " if label else f"{title_part} "
+        heading = search_heading(doc, art_no, block.title) + (f" {label}" if label else "")
         paragraphs = split_at(body_lines, PARAGRAPH)
         # 조 제목만 있는 줄 다음 줄에서 ①이 시작하면 제목 줄을 첫 항에 붙인다.
         if len(paragraphs) > 1 and len(paragraphs[0]) == 1 and (title := article_heading(paragraphs[0][0].text)) and not title[2]:
             paragraphs[:2] = [paragraphs[0] + paragraphs[1]]
+
+        def size(lines: list[Line]) -> int:
+            return count(head + clean_text(joined(merge_pieces(lines))))
+
         for paragraph in paragraphs:
-            if count(head + clean_text(joined(paragraph))) <= limit:
+            if size(paragraph) <= limit:
                 parts = [paragraph]
             else:
-                parts = pack_groups(split_at(paragraph, ITEM), count, limit, head)
+                parts = pack_case(split_at(paragraph, ITEM), count, limit, head, cutter=lambda group: law_units(group, size, limit))
             for part in parts:
                 text = clean_text(joined(part))
                 if not (part[0].offset == 0 and article_heading(part[0].text)):
                     text = head + text
+                elif label:
+                    # 조의 첫 조각은 원문 조 제목 줄로 시작하므로 제목 바로 뒤에 시행일을 넣는다
+                    if not text.startswith(title_part):
+                        raise ValueError(f"{document['doc_id']}: {art_no} 첫 조각이 조 제목으로 시작하지 않습니다")
+                    text = f"{title_part} {label}" + (" " if text[len(title_part):][:1] not in (" ", "\n", "") else "") + text[len(title_part):]
                 writer.add("hang", part, text, heading, **fields)
 
 
@@ -845,6 +1010,16 @@ def split_case(block: Block, writer: ChunkWriter) -> tuple[dict[str, list[Line]]
         if section == "이유" and law_heading(texts, index):
             section = "관계법령"
         sections[section].append(line)
+    # 장이 바뀌는 쪽의 옆 색인(장 이름)이 관계법령 끝 줄로 들어온 것을 지운다
+    related = sections["관계법령"]
+    while related and related[-1].text.strip() in CHAPTER_NAMES:
+        writer.remove("chapter_tab", [related.pop()])
+    # 마지막 사례 뒤에 붙은 뒤표지(판권 면: 발행처 · 전화 · 주소 · 인쇄소)를 지운다. '편집ㆍ발행' 줄이 있는 쪽은 통째로 판권 면이다
+    for lines in sections.values():
+        colophon_pages = {line.page for line in lines if COLOPHON.fullmatch(line.text.strip())}
+        if colophon_pages:
+            writer.remove("colophon", [line for line in lines if line.page in colophon_pages])
+            lines[:] = [line for line in lines if line.page not in colophon_pages]
     return sections, footnote_numbers
 
 
@@ -852,13 +1027,20 @@ def case_paragraphs(lines: list[Line], count: TokenCount) -> list[list[Line]]:
     """들여쓰기로 찾은 문단으로 나누고, 짧은 문단은 다음 문단에 붙인다 (마지막에 남으면 앞 문단에)."""
     paragraphs: list[list[Line]] = []
     for line in lines:
-        if not paragraphs or line.paragraph_start:
+        if not paragraphs or line.paragraph_start or CASE_SUBHEADING.match(line.text.strip()):  # 소제목은 다음 문단과 묶는다
             paragraphs.append([])
         paragraphs[-1].append(line)
 
     merged: list[list[Line]] = []
     buffer: list[Line] = []
     for paragraph in paragraphs:
+        if buffer and CASE_SUBHEADING.match(paragraph[0].text.strip()):
+            # 소제목 바로 앞의 짧은 문단은 소제목 쪽이 아니라 앞 문단에 붙인다 (소제목이 청크 끝에 남지 않게)
+            if merged:
+                merged[-1] = merged[-1] + buffer
+            else:
+                merged.append(buffer)
+            buffer = []
         buffer = buffer + paragraph
         if count(clean_text(joined(buffer))) >= MIN_PARAGRAPH_TOKENS:
             merged.append(buffer)
@@ -964,79 +1146,150 @@ def related_articles(lines: list[Line]) -> list[dict]:
     return articles
 
 
+# ---- 사례집 관계법령: 조문 · 별표 하나 = 청크 하나 ----
+APPENDIX_ITEM = re.compile(r"^\s*(?:\d{1,2}\)|[가-하]\.|\d{1,2}\.|[가-하]\))(?=\s|$)")
+OMITTED = re.compile(r"\(생\s*략\)")
+
+
+def omitted_only(lines: list[Line]) -> bool:
+    """'② ∼ ④ (생 략)', '1. ∼ 4. (생 략)' 처럼 번호와 (생 략)만 있는 묶음."""
+    text = clean_text(joined(lines))
+    if not OMITTED.search(text):
+        return False
+    rest = re.sub(r"[①-⑳㉑-㉟㊱-㊿]|\d+[.)]|[가-하][.)]|[∼~･·ㆍ,\s]", "", OMITTED.sub("", text))
+    return rest == ""
+
+
+def attach_omitted(groups: list[list[Line]]) -> list[list[Line]]:
+    """(생 략)만 있는 묶음은 따로 두지 않고 앞 묶음에 붙인다 (맨 앞이면 다음 묶음에)."""
+    out: list[list[Line]] = []
+    pending: list[Line] = []
+    for group in groups:
+        if omitted_only(group):
+            if out:
+                out[-1] = out[-1] + group
+            else:
+                pending += group
+            continue
+        out.append(pending + group)
+        pending = []
+    if pending:
+        if out:
+            out[-1] = out[-1] + pending
+        else:
+            out.append(pending)
+    return out
+
+
 def related_chunks(articles: list[dict], count: TokenCount, limit: int, head: str) -> list[tuple[list[Line], str, str]]:
-    """사례 하나의 관계법령을 한 청크로 묶는다. (줄들, 머리말, 설명) 목록을 돌려준다.
-    상한을 넘으면 법령명 줄 · 부칙 줄 경계에서 먼저 나누고, 법령(부칙) 하나가 상한을 넘을 때만 조문 · 별표 경계에서 나눈다.
-    조문 · 별표 하나가 상한을 넘을 때만 그 안을 항(없으면 줄) 경계에서 나눈다.
-    이어지는 청크가 법령명 줄 없이 시작하면 머리말에 법령명을 붙인다. 설명은 청크에 든 법령명과 조 · 별표 이름이다."""
+    """조문 · 별표 하나 = 청크 하나. 60토큰 미만 조문은 같은 법령의 다음 조문에 붙인다(마지막이면 앞 조문에).
+    limit 을 넘는 조문은 항(①) 앞에서, 항 하나가 넘으면 호(1.) 앞에서, 별표는 항목(1) · 가. · 1.) 앞에서 나눈다.
+    (생 략)만 있는 항 · 호는 앞 조각에 붙인다. 나눈 조각 크기는 고르게(balance) 한다."""
 
-    def prefix_for(first: dict) -> str:
-        return " ".join(x for x in (head, None if first["section_start"] else first["law"]) if x) + "\n"
+    def prefix_for(first: dict, label: bool = False) -> str:
+        law = None if first["section_start"] and not label else first["law"]
+        return " ".join(x for x in (head, law, first["label"] if label else None) if x) + "\n"
 
-    def lines_of(group: list[dict]) -> list[Line]:
-        return [line for article in group for line in article["lines"]]
+    def lines_of(unit: list[dict]) -> list[Line]:
+        return [line for article in unit for line in article["lines"]]
 
-    def size(group: list[dict]) -> int:
-        return count(prefix_for(group[0]) + clean_text(joined(lines_of(group))))
+    def size(unit: list[dict]) -> int:
+        return count(prefix_for(unit[0]) + clean_text(joined(lines_of(unit))))
 
-    def describe(group: list[dict], suffix: str = "") -> str:
+    def describe(unit: list[dict], suffix: str = "") -> str:
         laws: dict[str, list[str]] = {}
-        for article in group:
+        for article in unit:
             laws.setdefault(article["law"] or "", []).append(article["label"])
-        parts = (" ".join(x for x in (law, ", ".join(label for label in labels if label)) if x) for law, labels in laws.items())
+        parts = (" ".join(x for x in (law, ", ".join(l for l in labels if l)) if x) for law, labels in laws.items())
         return " / ".join(part for part in parts if part) + suffix
 
+    # 같은 법령(법령명 줄 · 부칙 줄로 시작하는 구간) 안에서만 짧은 조문을 붙인다
     sections: list[list[dict]] = []
     for article in articles:
         if article["section_start"] or not sections:
             sections.append([])
         sections[-1].append(article)
 
-    chunks: list[tuple[list[Line], str, str]] = []
-    current: list[dict] = []
-
-    def flush() -> None:
-        if current:
-            chunks.append((lines_of(current), prefix_for(current[0]), describe(current)))
-            current.clear()
-
-    def add_unit(unit: list[dict], too_big: Callable[[list[dict]], None]) -> None:
-        if current and size(current + unit) <= limit:
-            current.extend(unit)
-            return
-        flush()
-        if size(unit) <= limit:
-            current.extend(unit)
-            return
-        too_big(unit)
-
-    def split_article(unit: list[dict]) -> None:
-        article = unit[0]
-        prefix = " ".join(x for x in (head, article["law"], article["label"]) if x) + "\n"
-        parts = pack_groups(split_at(article["lines"], PARAGRAPH), count, limit, prefix)
-        for number, part in enumerate(parts, start=1):
-            chunks.append((part, prefix, describe(unit, f" ({number}/{len(parts)})")))
-
-    def split_section(unit: list[dict]) -> None:
-        for article in unit:
-            add_unit([article], split_article)
-        flush()  # 나눈 법령(부칙)의 남은 조문을 다음 법령과 섞지 않는다
-
+    units: list[list[dict]] = []
     for section in sections:
-        add_unit(section, split_section)
-    flush()
+        merged: list[list[dict]] = []
+        buffer: list[dict] = []
+        for article in section:
+            buffer = buffer + [article]
+            if size(buffer) >= MIN_PARAGRAPH_TOKENS:
+                merged.append(buffer)
+                buffer = []
+        if buffer:
+            if merged and size(merged[-1] + buffer) <= limit:
+                merged[-1] = merged[-1] + buffer
+            else:
+                merged.append(buffer)
+        units.extend(merged)
+
+    chunks: list[tuple[list[Line], str, str]] = []
+    for unit in units:
+        if size(unit) <= limit:
+            chunks.append((lines_of(unit), prefix_for(unit[0]), describe(unit)))
+            continue
+        # 넘치는 건 조문 하나뿐이다 (짧은 조문만 붙이므로). 붙은 짧은 조문이 있으면 조문마다 따로 처리한다
+        for article in unit:
+            one = [article]
+            if size(one) <= limit:
+                chunks.append((lines_of(one), prefix_for(article), describe(one)))
+                continue
+            prefix = prefix_for(article, label=True)
+            is_appendix = article["label"].startswith("[별")
+            if is_appendix:
+                groups = attach_omitted(split_at(article["lines"], APPENDIX_ITEM))
+            else:
+                groups = []
+                for hang in attach_omitted(split_at(article["lines"], PARAGRAPH)):
+                    if count(prefix + clean_text(joined(hang))) > limit:
+                        groups.extend(attach_omitted(split_at(hang, ITEM)))
+                    else:
+                        groups.append(hang)
+            # 넘치는 항목 하나는 줄 끝 대신 절에서 자른다 (pack_case + cut_law_clauses). 넘치지 않는 항목은 전과 같다
+            parts = pack_case(groups, count, limit, prefix, balance=True, cutter=cut_law_clauses)
+            for number, part in enumerate(parts, start=1):
+                chunks.append((part, prefix, describe(one, f" ({number}/{len(parts)})")))
     return chunks
+
+
+def chapter_cover_line(text: str) -> bool:
+    """장 표지 쪽의 줄: 장 번호만 있는 줄, 장 이름, '제1절 …', '제1절｜…'."""
+    s = text.strip()
+    return s.isdigit() or s in CHAPTER_NAMES or "｜" in s or bool(re.fullmatch(r"제\d+절\s*\S.{0,25}", s))
+
+
+def mark_duplicate_chunks(rows: list[dict]) -> None:
+    """본문(안건 머리말 줄 뺌, 공백 무시)이 앞 청크와 같으면 dup_of 에 앞 청크 id 를 적는다. 청크는 지우지 않는다
+    (지우면 그 사례 쪽이 출처에서 빠진다)."""
+    first: dict[str, str] = {}
+    for row in rows:
+        text = row["text"].split("\n", 1)[1] if row["text"].startswith("[안건") and "\n" in row["text"] else row["text"]
+        key = re.sub(r"\s+", "", text)
+        if key in first:
+            row["dup_of"] = first[key]
+        else:
+            first[key] = row["chunk_id"]
 
 
 def casebook_chunks(document: dict, blocks: list[Block], writer: ChunkWriter) -> None:
     count, limit, doc = writer.count, writer.part_limit, document["doc"]
+    seen_case = False
     for block in blocks:
         lines = [line for line in block.lines if line.text.strip()]
         if not lines:
             continue
         if block.kind != "case":
-            writer.add_plain("page", lines, search_heading(doc))
+            if all(chapter_cover_line(line.text) for line in lines):  # 장 표지 쪽은 지운다
+                writer.remove("chapter_cover", lines)
+            elif not seen_case:  # 첫 사례 앞의 쪽(목차)도 지운다
+                writer.remove("toc", lines)
+            else:
+                writer.add_plain("page", lines, search_heading(doc))
             continue
+        seen_case = True
 
         ids = ", ".join(block.case_ids)
         heading = search_heading(doc, ids, block.title)
@@ -1053,7 +1306,7 @@ def casebook_chunks(document: dict, blocks: list[Block], writer: ChunkWriter) ->
             text = strip_footnote_marks(prefix + clean_text(joined(part)), footnote_numbers)
             writer.add(kind, part, text, heading, **fields, **extra)
 
-        # 회답과 관계법령은 사례마다 한 청크가 원칙이다. 검색 머리말까지 청크 상한을 넘을 때만 나눈다.
+        # 회답은 사례마다 한 청크가 원칙이다. 검색 머리말까지 청크 상한을 넘을 때만 나눈다.
         whole_limit = writer.budget - count(f"{heading}\n") - 1
 
         # 원문 순서(질의요지 → 회답 → 이유 → 관계법령)대로 내보낸다.
@@ -1066,18 +1319,179 @@ def casebook_chunks(document: dict, blocks: list[Block], writer: ChunkWriter) ->
                 for part in pack_groups(sentence_groups(section_lines), count, whole_limit, prefix):
                     add(name, part, prefix)
             elif name == "관계법령":
-                # 사례 하나의 관계법령 = 청크 하나. 상한을 넘으면 법령 · 부칙 경계, 그다음 조문 · 별표 경계에서 나눈다.
-                for part, prefix, description in related_chunks(related_articles(section_lines), count, whole_limit, f"[안건 {ids} 관계법령]"):
+                # 조문 · 별표 하나 = 청크 하나. 리랭커 한도(검색 머리말 포함)를 넘으면 항 → 호(별표는 항목) → 절에서 나눈다.
+                related_limit = min(whole_limit, RERANK_LIMIT - count(f"{heading}\n") - 1)
+                for part, prefix, description in related_chunks(related_articles(section_lines), count, related_limit, f"[안건 {ids} 관계법령]"):
                     add(name, part, prefix, description=description)
             else:
                 prefix = f"[안건 {ids} {name}]\n"
+                plimit = min(limit, RERANK_LIMIT - count(f"{heading}\n") - 1)  # 리랭커 한도 (검색 머리말 포함)
                 for paragraph in case_paragraphs(section_lines, count):
-                    if count(prefix + clean_text(joined(paragraph))) <= limit:
+                    if count(prefix + clean_text(joined(paragraph))) <= plimit:
                         parts = [paragraph]
                     else:
-                        parts = pack_groups(sentence_groups(paragraph), count, limit, prefix, balance=True)
+                        parts = pack_case(sentence_groups(paragraph), count, plimit, prefix, balance=True)
                     for part in parts:
                         add(name, part, prefix)
+
+
+# ---- 사례집: 긴 문장을 PDF 줄 끝이 아니라 절(쉼표) → 띄어쓰기에서 자른다 ----
+CLAUSE_BREAK = re.compile(r",\s+|,$")
+WORD_BREAK = re.compile(r"\s+")
+
+
+def line_piece(line: Line, start: int, end: int) -> Line:
+    return Line(line.page, line.index, line.text[start:end], line.offset + start, line.paragraph_start and start == 0, line.footnote)
+
+
+def merge_pieces(lines: list[Line]) -> list[Line]:
+    """같은 원문 줄에서 이어진 조각은 다시 한 줄로 합친다 (청크 본문에 없던 줄바꿈이 생기지 않게)."""
+    merged: list[Line] = []
+    for line in lines:
+        last = merged[-1] if merged else None
+        if last and (last.page, last.index) == (line.page, line.index) and last.offset + len(last.text) == line.offset:
+            merged[-1] = Line(last.page, last.index, last.text + line.text, last.offset, last.paragraph_start, last.footnote)
+        else:
+            merged.append(line)
+    return merged
+
+
+def cut_units(lines: list[Line], pattern: re.Pattern) -> list[list[Line]]:
+    """pattern 이 끝나는 자리에서 나눈다. 줄 안에서 자르면 offset 을 가진 부분 줄이 된다. 공백만 있는 조각은 다음 조각에 붙인다."""
+    units: list[list[Line]] = []
+    current: list[Line] = []
+    for line in lines:
+        start = 0
+        for match in pattern.finditer(line.text):
+            end = match.end()
+            if end <= start:
+                continue
+            current.append(line_piece(line, start, end))
+            start = end
+            if any(piece.text.strip() for piece in current):
+                units.append(current)
+                current = []
+        if start < len(line.text):
+            current.append(line_piece(line, start, len(line.text)))
+    if current:
+        if units and not any(piece.text.strip() for piece in current):
+            units[-1] = units[-1] + current
+        else:
+            units.append(current)
+    return units
+
+
+# 관계법령: limit 을 넘는 항목 하나(예: 개발제한구역법 시행령 별표 1 의 '다)' 447토큰)는 PDF 줄 끝이 아니라
+# 괄호 밖의 쉼표 · '~경우에는' · '~때에는' 뒤에서 자른다. 괄호 · 낫표 안('(… 않은 경우에는 …)')에서는 자르지 않는다.
+LAW_CLAUSE_BREAK = re.compile(r",\s+|,$|(?:경우|때)에는\s+")
+BRACKET_OPEN, BRACKET_CLOSE = "([「『", ")]」』"
+
+
+def cut_law_clauses(lines: list[Line], pattern: re.Pattern = LAW_CLAUSE_BREAK) -> list[list[Line]]:
+    """cut_units(lines, pattern) 와 같되, 괄호 깊이가 0 인 자리에서만 자른다 (깊이는 줄을 넘어 이어 센다)."""
+    units: list[list[Line]] = []
+    current: list[Line] = []
+    depth = 0
+    for line in lines:
+        depths = []
+        for char in line.text:
+            depths.append(depth)  # 이 글자 앞의 깊이
+            if char in BRACKET_OPEN:
+                depth += 1
+            elif char in BRACKET_CLOSE:
+                depth = max(0, depth - 1)
+        start = 0
+        for match in pattern.finditer(line.text):
+            end = match.end()
+            if end <= start or depths[match.start()] > 0:
+                continue
+            current.append(line_piece(line, start, end))
+            start = end
+            if any(piece.text.strip() for piece in current):
+                units.append(current)
+                current = []
+        if start < len(line.text):
+            current.append(line_piece(line, start, len(line.text)))
+    if current:
+        if units and not any(piece.text.strip() for piece in current):
+            units[-1] = units[-1] + current
+        else:
+            units.append(current)
+    return units
+
+
+# 법령 본문: 조각 한도를 넘는 항 · 호 하나는 PDF 줄 끝이 아니라 목(가.) → 문장 끝 → 절(쉼표 · ~경우에는) → 띄어쓰기 순서로 자른다.
+# 법제처 PDF 는 글자 단위로 줄을 바꿔 줄 끝에서 자르면 '토 | 지분' 처럼 단어 중간에서 끊긴다 (2026-12-04 데이터 파트 확인, 18곳).
+LAW_SENTENCE_BREAK = re.compile(r"(?:[다요까]\.|\?)[\"'”’」』)]*(?:\s+|$)")
+
+
+def law_units(group: list[Line], size: Callable[[list[Line]], int], limit: int) -> list[list[Line]]:
+    units: list[list[Line]] = []
+    for item in split_at(group, SUBITEM):
+        if size(item) <= limit:
+            units.append(item)
+            continue
+        for sentence in cut_law_clauses(item, LAW_SENTENCE_BREAK):
+            units.extend([sentence] if size(sentence) <= limit else cut_law_clauses(sentence))
+    return units
+
+
+def pack_case(groups: list[list[Line]], count: TokenCount, limit: int, prefix: str = "", balance: bool = False,
+              cutter: Callable[[list[Line]], list[list[Line]]] | None = None) -> list[list[Line]]:
+    """pack_groups 와 같되, limit 을 넘는 문장은 줄 단위가 아니라 절(쉼표) → 띄어쓰기 경계에서 자른다.
+    cutter 를 주면 절 나누기를 그것으로 한다 (관계법령은 cut_law_clauses)."""
+
+    def size(lines):
+        return count(prefix + clean_text(joined(merge_pieces(lines))))
+
+    def small_units(group):
+        units = []
+        for clause in (cutter(group) if cutter else cut_units(group, CLAUSE_BREAK)):
+            if size(clause) <= limit:
+                units.append(clause)
+            else:
+                units.extend(cut_units(clause, WORD_BREAK))
+        return units
+
+    def pack(budget: int) -> list[list[Line]]:
+        parts: list[list[Line]] = []
+        current: list[Line] = []
+        for group in groups:
+            if size(group) <= limit:
+                if current and size(current + group) > budget:
+                    parts.append(current)
+                    current = []
+                current = current + group
+                continue
+            if current:
+                parts.append(current)
+                current = []
+            for unit in small_units(group):
+                if size(unit) > limit:
+                    raise ValueError("한 어절이 조각 한도를 넘습니다")
+                if current and size(current + unit) > budget:
+                    parts.append(current)
+                    current = []
+                current = current + unit
+            if current:
+                parts.append(current)
+                current = []
+        if current:
+            parts.append(current)
+        return [merge_pieces(part) for part in parts]
+
+    parts = pack(limit)
+    if not balance or len(parts) < 2:
+        return parts
+    low, high = 1, limit
+    while low < high:
+        middle = (low + high) // 2
+        if len(pack(middle)) <= len(parts):
+            high = middle
+        else:
+            low = middle + 1
+    balanced = pack(low)
+    return balanced if len(balanced) == len(parts) else parts
 
 
 def chunk_document(document, images, count, budget, part_limit=PART_LIMIT):
@@ -1085,6 +1499,7 @@ def chunk_document(document, images, count, budget, part_limit=PART_LIMIT):
     writer = ChunkWriter(document, images, count, budget, part_limit)
     if document["doc_type"] == "사례집":
         casebook_chunks(document, case_blocks(pages), writer)
+        mark_duplicate_chunks(writer.rows)
     else:
         law_chunks(document, law_blocks(pages, toc_pages(pages), images), writer)
 
@@ -1423,9 +1838,11 @@ def main():
     removed_by_reason = Counter()
     source_lines = removed_lines = 0
 
+    split_of: dict[str, str] = {}
     for item in documents:
         path = item.path
         document, images = read_pdf(path, item.doc_id, item.doc, item.split)
+        split_of[document["doc_id"]] = document["split"]
         rows, audit, removed = chunk_document(document, images, count, args.budget, args.part_limit)
         chunks.extend(rows)
         source_lines += audit["source_lines"]
@@ -1440,7 +1857,7 @@ def main():
         "budget": args.budget,
         "part_limit": args.part_limit,
         "law_unit": "hang",
-        "casebook_unit": "paragraph",
+        "casebook_unit": "section",
         "chunks": len(chunks),
         "chunks_by_split": dict(Counter(row["split"] for row in chunks)),
         "chunks_by_kind": dict(Counter(row["kind"] for row in chunks)),
@@ -1468,6 +1885,21 @@ def main():
         if args.ocr_images:
             for name, rows in rows_by_file(image_chunks).items():
                 write_jsonl(stage / f"ocr_chunks_{name}.jsonl", rows)
+        else:
+            # OCR 을 다시 돌리지 않아도 기존 OCR 청크의 split 은 지금 매니페스트(문서) split 으로 맞춘다.
+            # 2026-12-04 데이터 파트 요청: 예전 매니페스트로 만든 OCR 파일에 dev 문서(종합부동산세법)가 train 으로 남아 있었다.
+            old_ocr = [json.loads(line) for name in CHUNK_FILE_SPLITS if (args.out / f"ocr_chunks_{name}.jsonl").exists()
+                       for line in (args.out / f"ocr_chunks_{name}.jsonl").open(encoding="utf-8") if line.strip()]
+            if old_ocr:
+                unknown = sorted({row["doc_id"] for row in old_ocr} - split_of.keys())
+                if unknown:
+                    raise ValueError(f"OCR 청크에 지금 문서 목록에 없는 doc_id 가 있습니다: {unknown}")
+                fixed = sum(row["split"] != split_of[row["doc_id"]] for row in old_ocr)
+                for row in old_ocr:
+                    row["split"] = split_of[row["doc_id"]]
+                for name, rows in rows_by_file(old_ocr).items():
+                    write_jsonl(stage / f"ocr_chunks_{name}.jsonl", rows)
+                report["ocr_split_fixed"] = fixed  # 아래에서 validation.json 에 함께 쓴다
         (stage / "validation.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",

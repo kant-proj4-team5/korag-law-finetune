@@ -74,6 +74,28 @@ def test_case_pieces_merge_in_order_with_answer_and_gap():
     assert passage.chunk_id == "d_case#0002+0003+0006"
 
 
+def test_chunk_passage_pages_come_from_chunk_row():
+    """#42 계약: 청크 지문의 pages 는 청크 행의 pages. OCR 청크 파일처럼 pages 칸이 없으면 [page_start]."""
+    spanning = {**law_row(1, "①", "응시자는 필기시험을 면제받을 수 있다.", page=3), "pages": [3, 4]}
+    passage = row_chunk(spanning).passage
+    assert (passage.page, passage.pages, passage.all_pages) == (3, [3, 4], [3, 4])
+    ocr = law_row(2, "②", "면제 신청서는 접수기간에 낸다.", page=7)  # pages 칸 없음
+    assert row_chunk(ocr).passage.pages == [7]
+
+
+def test_merged_passage_pages_cover_every_piece():
+    """#42 계약: 합친 지문의 pages 는 모든 조각이 걸친 쪽 전부(오름차순, 중복 없음). page 는 원문 순서 첫 조각의 쪽."""
+    rows = [case_row(1, "질의요지", "작업을 하려면 무엇이 필요한지?", page=10),
+            {**case_row(2, "회답", "전날까지 승인을 받아야 합니다.", page=10), "pages": [10]},
+            {**case_row(3, "이유", "승인 제도는 안전 관리를 위한 것으로 출입 기록을 남깁니다.", page=11), "pages": [11, 12]},
+            case_row(4, "이유", "따라서 사전 승인 없이 이용할 수 없습니다.", page=12),
+            case_row(5, "이유", "아울러 다른 의견이 있습니다.", page=12),
+            {**case_row(6, "관계법령", "작업규정\n제2조(출입 기록) 출입 기록은 1년간 보관한다.", page=12), "pages": [12, 13]}]
+    [passage] = build(rows).retrieve("출입 기록 보관", 1)
+    assert passage.chunk_id == "d_case#0002+0003+0006"
+    assert (passage.page, passage.pages, passage.all_pages) == (10, [10, 11, 12, 13], [10, 11, 12, 13])
+
+
 def test_budget_guard_skips_passage_that_overflows():
     rows = [law_row(1, "①", "보증금 반환 보증금 반환", n_tokens=700, doc="d_a"),
             law_row(1, "①", "보증금 반환", n_tokens=600, doc="d_b"),

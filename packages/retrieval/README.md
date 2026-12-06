@@ -12,7 +12,7 @@
 
 ## 할 일
 - [ ] `src/retrieval/bm25.py` 의 `BM25Retriever` 구현 (청크·한국어 토큰화·인덱스)
-- [ ] 청크 크기와 `DEFAULT_TOP_K` 를 정할 때 지문 여러 개가 입력 1,792토큰 안에 들어가는지 생성 담당과 확인
+- [ ] 청크 크기와 `DEFAULT_TOP_K` 를 정할 때 지문 여러 개가 입력 2,560토큰(`common.constants.MAX_INPUT_TOKENS`) 안에 들어가는지 생성 담당과 확인
 - [x] (선택) 벡터 검색·리랭킹·검색 방식 비교. 근거 없음은 리랭커 점수 임계값(-4)으로 정한다
 - [ ] 완성되면 `src/retrieval/__init__.py` 의 `create_retriever()` 를 바꾸기
 
@@ -40,12 +40,15 @@ RETRIEVAL_RERANK=true   # true = 리랭커로 순서 (비교 · 평가) / false 
   `.env` 에 벡터를 켰으면 테스트는 셸에서 `RETRIEVAL_VECTOR=false` 를 주고 돌린다 (목업 코퍼스로 컬렉션을 덮어쓰지 않게).
 - 색인은 커밋하지 않는다. 다시 만드는 법:
   1. 청크: `packages/retrieval/CLAUDE.md` 의 chunking.py 명령으로 `artifacts/retrieval/chunks_*.jsonl` 을 만든다.
+     이 브랜치의 chunking.py 로 만들면 train 9,587 · val 3,309 · OCR 20 = 12,916개이고, 골든데이터 `contexts`(→ `gold_chunks`)의
+     `chunk_id` · 본문과 맞는다 (2026-12-06 확인, 공유 패키지 v5 와 같은 파일). 그 전 청크 파일을 쓰고 있으면 다시 만든다.
+     평가의 검색 지표가 `chunk_id` 로 근거 청크를 맞추기 때문이다.
   2. BM25: 서비스가 시작할 때 메모리에 만든다 (파일 없음).
   3. Qdrant: 벡터를 켜고 시작하면 컬렉션의 (chunk_id, 본문 해시)를 지금 청크와 비교해 다르면 자동으로 다시 만든다
-     (GPU 에서 청크 12,592개 약 3분). 같으면 그대로 쓴다.
-- torch · sentence-transformers · qdrant-client 는 의존성 PR #32 (`chore/retrieval-deps`)로 이 패키지 `pyproject.toml` 에 넣는다.
-  #32 머지 전에는 `uv pip install` 로 설치하고 `uv run --no-sync` 로 실행한다. 머지 뒤에는 `uv sync` 로 깔린다
-  (GPU 판 torch 를 직접 깔아 쓰는 PC 는 `uv sync` 가 PyPI 판으로 바꾸므로 계속 `--no-sync` 로 실행한다).
+     (GPU 에서 청크 12,916개 약 3분, 2026-12-04 189초). 같으면 그대로 쓴다.
+- 지문의 쪽: `page` 는 첫 쪽, `pages` 는 걸친 쪽 전부다 (#42 계약). 합친 지문은 모든 조각의 쪽을 모은다.
+- torch · sentence-transformers · qdrant-client 는 의존성 PR #32 로 이 패키지 `pyproject.toml` 에 들어 있다 (2026-12-03 머지). `uv sync` 로 깔린다
+  (GPU 판 torch 를 직접 깔아 쓰는 PC 는 `uv sync` 가 PyPI 판으로 바꾸므로 `uv run --no-sync` 로 실행한다).
 
 ## 확인
 ```powershell
