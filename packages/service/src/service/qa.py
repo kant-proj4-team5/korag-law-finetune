@@ -2,7 +2,7 @@
 
 지켜야 할 것
 - 사용자는 질문만 보낸다. 정답·평가 정보는 쓰지 않는다
-- sources 는 실제로 모델 입력에 들어간 지문(GenerationResult.used_passages) 기준
+- sources 는 실제로 모델 입력에 들어간 지문(GenerationResult.used_passages) 기준. 쪽은 page(첫 쪽)와 pages(지문이 걸친 쪽 전부 = Passage.all_pages)
 - 예상한 실패(common.errors)는 status=error + error_code + 그 HTTP 상태. 예상 못 한 예외는 그대로 올린다(app 이 500 으로 처리)
 - 검색 결과가 없으면 모델을 부르지 않고 status=no_context
 
@@ -51,7 +51,8 @@ class SimpleQAService:
                                   "dropped_passages": g.dropped_passages, "truncated_passages": g.truncated_passages,
                                   "generation_latency_ms": g.latency_ms}
                     resp = QueryResponse(status="answered", answer=g.answer, model_name=g.model_name,
-                                         sources=[Source(source=p.source, page=p.page, chunk_id=p.chunk_id) for p in g.used_passages],
+                                         sources=[Source(source=p.source, page=p.page, pages=p.all_pages, chunk_id=p.chunk_id)
+                                                  for p in g.used_passages],
                                          **base)
                     status = 200
             except ProjectError as e:
