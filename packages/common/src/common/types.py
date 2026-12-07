@@ -129,13 +129,13 @@ class QAItem(_Strict):
     """질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.
 
     근거는 sources 목록이다 (골든데이터셋의 sources 와 같은 형식). 문서가 여러 개일 수 있고 문서마다 쪽이 여러 개일 수 있다.
-    근거 문서가 없는 예외 문항(범위 밖 등)은 sources 가 빈 목록이고 train 에만 둔다.
+    근거 문서가 없는 예외 문항(범위 밖 등)은 sources 가 빈 목록이다 (train · dev · final 모두 가능).
     학습(SFT · DPO) 입력은 gold_chunks 다 (쪽 전체로 대신하지 않는다). 평가 1단계(dev)는 지금처럼 sources 쪽 본문(gold_passages)을 쓴다.
     """
 
     qid: str = Field(min_length=1)  # 문항 id (전체에서 유일)
     split: Split  # 문서 단위 분할
-    sources: list[dict]  # 근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]. 빈 목록 = 근거 문서가 없는 예외 문항 (train 만)
+    sources: list[dict]  # 근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]. 빈 목록 = 근거 문서가 없는 예외 문항 (split 무관)
     question: str = Field(min_length=1)  # 질문
     answer: str = Field(min_length=1)  # 참고 답변 (모델 입력 금지)
     gold_chunks: list[GoldChunk] = []  # 학습 입력 청크 (골든데이터셋 contexts). 근거 청크 + 일부러 넣은 오답 청크(evidence 빈 목록)
@@ -154,9 +154,7 @@ class QAItem(_Strict):
         return v
 
     @model_validator(mode="after")
-    def _check_empty_sources_and_chunks(self) -> QAItem:
-        if not self.sources and self.split != "train":
-            raise ValueError(f"sources 가 빈 문항(근거 문서가 없는 예외 문항)은 train 에만 둡니다: qid={self.qid}, split={self.split}")
+    def _check_chunk_docs(self) -> QAItem:
         docs = {s["doc_id"] for s in self.sources}
         for c in self.gold_chunks:
             if c.evidence and c.doc_id not in docs:

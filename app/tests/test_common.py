@@ -111,13 +111,17 @@ def _chunk(doc="d", text="제5조(기한) ①기한은 3월\n이내로 한다.",
                      evidence=[Evidence(article=article, text=e) for e in evidence])
 
 
-@pytest.mark.parametrize("split", ["dev", "final"])
-def test_empty_sources_only_in_train(split):
-    """근거 문서가 없는 예외 문항(sources 빈 목록)은 train 에만 둔다 (dev · final 평가는 근거가 있어야 한다)."""
-    item = QAItem(qid="x", split="train", sources=[], question="Q?", answer="A", gold_chunks=[_chunk(evidence=())])
+@pytest.mark.parametrize("split", ["train", "dev", "final"])
+def test_empty_sources_allowed_in_every_split(split):
+    """근거 문서가 없는 예외 문항(sources 빈 목록)은 train · dev · final 모두에 둘 수 있다."""
+    item = QAItem(qid="x", split=split, sources=[], question="Q?", answer="A", gold_chunks=[_chunk(evidence=())])
     assert item.sources == [] and item.gold_chunks[0].evidence == []
-    with pytest.raises(ValueError, match="train 에만"):
-        QAItem(qid="x", split=split, sources=[], question="Q?", answer="A")
+
+
+def test_evidence_chunk_needs_source_doc():
+    """evidence 가 있는 청크의 문서는 sources 에 있어야 한다 (오답 청크는 상관없음)."""
+    with pytest.raises(ValueError, match="sources 에 없습니다"):
+        QAItem(qid="x", split="dev", sources=[], question="Q?", answer="A", gold_chunks=[_chunk()])
 
 
 def test_sources_key_is_still_required():

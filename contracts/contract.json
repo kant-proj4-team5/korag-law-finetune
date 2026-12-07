@@ -675,7 +675,7 @@
   "QAItem": {
    "kind": "model",
    "group": "데이터",
-   "doc": "질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.\n\n근거는 sources 목록이다 (골든데이터셋의 sources 와 같은 형식). 문서가 여러 개일 수 있고 문서마다 쪽이 여러 개일 수 있다.\n근거 문서가 없는 예외 문항(범위 밖 등)은 sources 가 빈 목록이고 train 에만 둔다.\n학습(SFT · DPO) 입력은 gold_chunks 다 (쪽 전체로 대신하지 않는다). 평가 1단계(dev)는 지금처럼 sources 쪽 본문(gold_passages)을 쓴다.",
+   "doc": "질문 한 건. answer 는 채점·SFT 정답 전용이며 검색·생성 입력에 넣지 않는다.\n\n근거는 sources 목록이다 (골든데이터셋의 sources 와 같은 형식). 문서가 여러 개일 수 있고 문서마다 쪽이 여러 개일 수 있다.\n근거 문서가 없는 예외 문항(범위 밖 등)은 sources 가 빈 목록이다 (train · dev · final 모두 가능).\n학습(SFT · DPO) 입력은 gold_chunks 다 (쪽 전체로 대신하지 않는다). 평가 1단계(dev)는 지금처럼 sources 쪽 본문(gold_passages)을 쓴다.",
    "extra": "forbid",
    "fields": [
     {
@@ -702,7 +702,7 @@
      "required": true,
      "default": null,
      "constraints": [],
-     "doc": "근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]. 빈 목록 = 근거 문서가 없는 예외 문항 (train 만)"
+     "doc": "근거 [{doc_id: 문서 id, doc: PDF 파일명, pages: 근거 페이지 (1부터)}]. 빈 목록 = 근거 문서가 없는 예외 문항 (split 무관)"
     },
     {
      "name": "question",
