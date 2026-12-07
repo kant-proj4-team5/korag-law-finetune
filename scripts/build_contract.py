@@ -51,6 +51,7 @@ MODULES = [
      "scope": "컨텍스트 조립, 프롬프트 템플릿, Endpoint 호출", "cli": [], "types": ["Passage", "GenerationResult"],
      "rules": [f"지문 순서를 바꾸지 않는다. 실제 입력(채팅 템플릿 포함) ≤ {MAX_INPUT_TOKENS:,}토큰",
                "학습(SFT·DPO)과 추론이 같은 build_messages() 를 쓴다",
+               "프롬프트 A(지정 원문)/B(검색 지문 · gold_chunks)는 gold 인자로만 고른다 (기본 B). 지문의 score·rank 로 추측하지 않는다",
                "모든 버전(base·sft·dpo)에 같은 생성 설정. 정답(answer)은 입력에 넣지 않는다",
                "빈 답·<think> 남은 답·끊긴 답은 OutputInvalidError. 빈 passages 는 ValueError"]},
     {"id": "service", "name": "백엔드 서비스", "folder": "packages/service/", "owner": "4. 백엔드 서비스", "iface": "QAService",
