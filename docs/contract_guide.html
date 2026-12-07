@@ -143,7 +143,7 @@ td.mono { font-family: var(--font-mono); font-size: 12.5px; white-space: nowrap;
         <ul class="plain">
           <li><b>같은 문서(PDF)의 문항은 한 split 에만</b> 들어갑니다. 파일명만 다른 같은 PDF도 같은 문서입니다. 학습 입력 청크(<code>gold_chunks</code>, 오답 청크 포함)의 문서도 셉니다.</li>
           <li><b>학습 입력 청크(<code>gold_chunks</code>)</b>는 골든데이터셋 <code>contexts</code>를 옮깁니다. <code>evidence</code>가 있으면 근거 청크(문서는 <code>sources</code> 안, 근거 문장은 청크 본문에 그대로), 비어 있으면 일부러 넣은 오답 청크입니다.</li>
-          <li><b>근거 문서가 없는 예외 문항</b>(범위 밖 등)은 <code>"sources": []</code>로 두고 <b>train 에만</b> 둡니다. dev · final 은 근거가 꼭 있어야 합니다.</li>
+          <li><b>근거 문서가 없는 예외 문항</b>(범위 밖 등)은 <code>"sources": []</code>로 둡니다. train · dev · final 어디에나 둘 수 있습니다 (dev 지정 원문은 0쪽이라 평가에서 모델을 부르지 않고 <code>no_context</code> 로 기록됩니다).</li>
           <li><b>평가 문항은 학습 전에 고정</b>하고, 답변을 본 뒤 바꾸지 않습니다. SFT 학습 때 문항 목록의 지문(해시)이 기록되고, 나중에 같은지 대조합니다.</li>
           <li>문항 id(<code>qid</code>)는 전체에서 하나뿐이어야 합니다.</li>
           <li>페이지 번호는 <b>1부터</b> 셉니다 (프로그램 인덱스는 −1).</li>
@@ -432,7 +432,7 @@ uv run python -m app.cli eval-compare --stage dev</pre></div>
                    "evidence": [{"article": "(조항)",
                                  "text": "(청크 본문에 그대로 있는 근거 문장)"}]}]
 }</pre>
-<p><code>evidence</code>가 빈 청크는 일부러 넣은 오답 청크입니다. 근거 문서가 없는 예외 문항은 <code>"sources": []</code> (train 만).</p></div>
+<p><code>evidence</code>가 빈 청크는 일부러 넣은 오답 청크입니다. 근거 문서가 없는 예외 문항은 <code>"sources": []</code> (split 무관).</p></div>
       <div class="panel stack"><h3>예: 문서 정보 (doc_type · metadata)</h3>
 <pre>{
   "doc_type": "부령",
