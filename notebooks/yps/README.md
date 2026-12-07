@@ -10,7 +10,7 @@
 
 ### 1-1. 준비 (한 번)
 
-1. 업로드 폴더를 만든다 (평가 담당 한 사람이 만들어 공유한다).
+1. 업로드 폴더를 만든다 (평가 담당 한 사람이 만들어 공유한다). 골든데이터셋은 저장소에 없으므로 따로 받은 것을 `artifacts/golden_dataset/qa/{train,dev,val}/` 에 먼저 둔다. PDF 는 `packages/data/raw/pdf/` 에 둔다.
 
    ```powershell
    uv run python notebooks/yps/make_upload.py --all --with-train
@@ -28,7 +28,7 @@
 | 노트북 | 적는 칸 | 값 |
 |---|---|---|
 | 두 노트북 모두 | `DATA_DIR` | 자기 Drive 에 올린 폴더 경로 (`/content/drive/MyDrive/...`) |
-| `context_colab.ipynb` | `LIMIT` | `None` (전체 202문항) |
+| `context_colab.ipynb` | `LIMIT` | `None` (전체 218문항, 근거 문서 없는 예외 16개 포함) |
 | | `RESUME` | 끊겼을 때만 그 실행의 STAMP (예: `"20261205_1500"`) |
 | `finetune_colab.ipynb` | `RUN_NAME` | 자기 이름 (영문 소문자, 예: `"yps"`) |
 | | `BASE_RUN` | context 노트북 결과 폴더 이름 (예: `"20261205_1500_base"`, 그 노트북 마지막 셀이 출력) |
@@ -105,8 +105,8 @@ subprocess.run(pip + ["--no-deps", "unsloth==2026.11.6", "unsloth_zoo==2026.11.6
 
 | 항목 | 값 |
 |---|---|
-| 개발 문항 | `data/dev_items.jsonl` 202문항, 순서 그대로 |
-| B 형식 (B-1 · B-2) | 지문은 문항의 `gold_chunks` 를 순서 그대로 (`colab_data.chunk_passages`), 프롬프트는 `generation.prompt.build_messages` |
+| 개발 문항 | `data/dev_items.jsonl` 218문항(근거 문서 없는 예외 16개 포함), 순서 그대로 |
+| B 형식 (B-1 · B-2) | 지문은 문항의 `gold_chunks` 를 순서 그대로 (`colab_data.chunk_passages`), 프롬프트는 `generation.prompt.build_messages`. 학습 데이터만 지문 순서를 문항마다 고정 시드로 섞는다 (`colab_data.shuffle_train_passages`, 팀 학습 데이터와 같은 순서) |
 | A 형식 | 지문은 근거 쪽 PDF 본문 (`colab_data.PdfPages`), 프롬프트는 `colab_data.build_messages_pdf` |
 | 입력 한도 | 지시문 + 질문 + 지문 ≤ 2,560토큰 (Qwen3-14B 토크나이저로 센다. 총 3,072 = 입력 2,560 + 답 512) |
 | 생성 설정 | `max_new_tokens=512` · `do_sample=False` (greedy) · `enable_thinking=False` |
@@ -115,7 +115,7 @@ subprocess.run(pip + ["--no-deps", "unsloth==2026.11.6", "unsloth_zoo==2026.11.6
 
 | 항목 | 값 |
 |---|---|
-| 학습 문항 | `data/train_items.jsonl` (train 골든데이터셋 `_hard` 만). 개발 문서 · 최종 평가 문항은 넣지 않는다 |
+| 학습 문항 | `data/train_items.jsonl` (`artifacts/golden_dataset/qa/train/` 의 골든데이터셋. 기본 파일 `law_golden_dataset_train.jsonl` 이 있으면 뺀다). 개발 문서 · 최종 평가 문항은 넣지 않는다 |
 | 학습 입력 | B 형식 (`gold_chunks` + 서비스 프롬프트) + 참고 답. 손실은 답 부분에만 |
 | LoRA | `r=16` · `lora_alpha=32` · `lora_dropout=0` · `bias="none"` · 대상 `q_proj` `k_proj` `v_proj` `o_proj` `gate_proj` `up_proj` `down_proj` · `use_gradient_checkpointing="unsloth"` |
 | 학습 설정 | 3 에포크 · 학습률 1e-4 · 배치 1 × 누적 4 · `warmup_steps=4` · `adamw_8bit` · `weight_decay=0.01` · `linear` 스케줄러 · bf16 · 시드 42 |
@@ -144,11 +144,13 @@ env = {
 
 - L4 확인, 고정 버전 설치, `code.zip` 불러오기, 실행 환경 기록
 - 기본 모델 불러오기 (리비전 고정, 4bit · bf16)
-- A: 개발 202문항을 근거 쪽 PDF 본문 + 기존 프롬프트로 생성 (`dev_base_pdf`)
+- A: 개발 218문항을 근거 쪽 PDF 본문 + 기존 프롬프트로 생성 (`dev_base_pdf`)
 - B-1: 같은 문항을 `gold_chunks` + 서비스 프롬프트로 생성 (`dev_base`, finetune 노트북의 `BASE_RUN`)
 - 판정 전 요약 보고서, 끊기면 `RESUME` 으로 남은 문항부터
 
-### `finetune_colab.ipynb` — 약 85분
+### `finetune_colab.ipynb` — 약 85분 (`_hard` 171문항으로 학습했을 때)
+
+지금 학습 데이터(train `_hard` 2,721문항, 에포크당 약 240만 토큰)는 그때보다 훨씬 커서 학습 시간이 그만큼 늘어난다 (아직 재지 않았다).
 
 - 실행 환경 · 입력이 B-1 과 같은지 확인, 학습 문항에 개발 문서가 섞이면 멈춤
 - 학습 문항 토큰화 (답 부분에만 손실), val loss 진단용 문항 준비

@@ -5,14 +5,17 @@
 - A 형식 (컨텍스트 비교 노트북의 base_pdf): 근거 쪽 PDF 본문 + 기존 프롬프트 (build_messages_pdf, 2026-12-04 고정)
 - B 형식 (B-1 · B-2, 학습 데이터): 문항의 gold_chunks(골든데이터셋 contexts) + 서비스 프롬프트 (generation.prompt.build_messages)
 
-B 형식의 지문은 팀 학습 입력(app.cli build-sft-data, 2026-12-05 #47)과 같다. 생성 모듈 프롬프트가 바뀌면 code.zip 만 다시 만든다.
+B 형식의 지문은 팀 학습 입력(app.cli build-sft-data, 2026-12-05 #47)과 같다. 학습 데이터만 지문 순서를 문항마다 섞는다
+(shuffle_train_passages, 2026-12-07 #69). 평가(B-1 · B-2)와 val loss 문항은 데이터 순서 그대로다.
+생성 모듈 프롬프트가 바뀌면 code.zip 만 다시 만든다.
 데이터 모듈의 정제가 확정되면 PdfPages 가 그것을 import 하도록 바꾼다.
 """
 
 from __future__ import annotations
 
+import random
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import pymupdf
@@ -27,6 +30,8 @@ PDF_SYSTEM_PROMPT = (
     "본문의 표현을 최대한 유지하여 간결하게 답하세요. 문서에 없는 내용을 추가하지 마세요. 답만 출력하세요."
 )
 """A 형식의 기존 지시문. 2026-12-04 generation/prompt.py 의 SYSTEM_PROMPT 를 그대로 옮겨 고정했다."""
+SHUFFLE_SALT = "sft-passages-v1"
+"""학습 입력 지문을 섞는 시드의 앞부분. app.cli.SHUFFLE_SALT 와 같은 값이어야 팀 학습 데이터와 지문 순서가 같다."""
 
 
 def clean(text: str) -> str:
@@ -87,9 +92,19 @@ def build_messages_pdf(question: str, passages: list[Passage]) -> list[dict]:
 def chunk_passages(gold_chunks: Iterable[GoldChunk]) -> list[Passage]:
     """B 형식 지문: 문항의 gold_chunks(근거 청크 + 일부러 넣은 오답 청크)를 데이터에 적힌 순서 그대로.
 
-    app.cli._chunk_passages(build-sft-data 의 학습 입력)와 같은 변환이다. 검색을 거치지 않아 점수 · 순위는 비운다.
+    평가(B-1 · B-2)는 이 순서를 쓰고, 학습 데이터는 shuffle_train_passages 로 섞는다. 검색을 거치지 않아 점수 · 순위는 비운다.
     """
     return [
         Passage(chunk_id=c.chunk_id, doc_id=c.doc_id, source=c.doc, page=c.pages[0], pages=c.pages, text=c.chunk_text)
         for c in gold_chunks
     ]
+
+
+def shuffle_train_passages(qid: str, passages: Sequence[Passage]) -> list[Passage]:
+    """학습 입력 지문: passages 를 문항 id 로 시드를 고정해 섞은 새 목록. app.cli._chunk_passages 와 같은 순서가 나온다.
+
+    모델이 "첫 지문 = 근거"라는 지름길을 배우지 않게 한다 (팀 결정 2026-12-07). 문자열 시드라 PYTHONHASHSEED 와 상관없다.
+    """
+    out = list(passages)
+    random.Random(f"{SHUFFLE_SALT}:{qid}").shuffle(out)
+    return out
