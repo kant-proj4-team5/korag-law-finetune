@@ -105,10 +105,10 @@ def test_qaitem_has_no_old_source_fields():
         QAItem(qid="1", split="train", doc_id="d", source="s.pdf", pages=[1], question="Q?", answer="A")
 
 
-def _chunk(doc="d", text="제5조(기한) ①기한은 3월\n이내로 한다.", evidence=("기한은 3월 이내로 한다.",), cid="d#0001", pages=(1,)):
+def _chunk(doc="d", text="제5조(기한) ①기한은 3월\n이내로 한다.", evidence=("기한은 3월 이내로 한다.",), cid="d#0001", pages=(1,), article="제5조제1항"):
     """gold_chunks 청크 하나. evidence 를 비우면 일부러 넣은 오답 청크."""
     return GoldChunk(doc_id=doc, doc=f"{doc}.pdf", pages=list(pages), chunk_id=cid, chunk_text=text,
-                     evidence=[Evidence(article="제5조제1항", text=e) for e in evidence])
+                     evidence=[Evidence(article=article, text=e) for e in evidence])
 
 
 @pytest.mark.parametrize("split", ["dev", "final"])
@@ -131,6 +131,15 @@ def test_gold_chunk_evidence_must_be_in_chunk_text():
     assert _chunk().evidence[0].text == "기한은 3월 이내로 한다."  # 본문에선 줄이 바뀌어 있어도 통과
     with pytest.raises(ValueError, match="청크 본문에 없습니다"):
         _chunk(evidence=("기한은 6월 이내로 한다.",))
+
+
+def test_evidence_article_may_be_empty():
+    """조문이 없는 사례집 해석사례는 article 이 빈 문자열이다. 근거 문장(text) 검사는 article 이 비어도 그대로다."""
+    assert _chunk(article="").evidence[0].article == ""
+    with pytest.raises(ValueError, match="청크 본문에 없습니다"):  # 청크 본문에 있어야 한다
+        _chunk(article="", evidence=("기한은 6월 이내로 한다.",))
+    with pytest.raises(ValueError):  # text 는 비어 있으면 안 된다
+        Evidence(article="", text="")
 
 
 def test_gold_chunk_pages_sorted_and_start_at_one():

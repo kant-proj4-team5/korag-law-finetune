@@ -92,7 +92,7 @@ class Page(_Strict):
 class Evidence(_Strict):
     """근거 청크 안에서 답의 근거가 되는 부분 하나."""
 
-    article: str = Field(min_length=1)  # 근거 위치 (예: 제3조제1항제4호가목, 사례집은 안건 23-0013 회답)
+    article: str  # 근거 위치 (예: 제3조제1항제4호가목, 사례집은 안건 23-0013 회답). 사례집처럼 조문이 없으면 빈 문자열
     text: str = Field(min_length=1)  # 근거 문장. 청크 본문(chunk_text)에 그대로 있어야 한다 (공백 · 줄바꿈은 무시하고 비교)
 
 
