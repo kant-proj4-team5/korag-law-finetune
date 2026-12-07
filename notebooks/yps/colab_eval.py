@@ -75,12 +75,13 @@ class ColabGenerator:
         self._build = build
         self._last: int | None = None
 
-    def build_messages(self, question: str, passages: list[Passage]) -> list[dict]:
-        """모델에 보낼 메시지."""
+    def build_messages(self, question: str, passages: list[Passage], *, gold: bool = False) -> list[dict]:
+        """모델에 보낼 메시지. 프롬프트는 노트북이 조건마다 끼운 build 가 정한다."""
+        del gold  # 평가기는 dev 에서 gold=True 를 넘기지만, 노트북은 A · B 를 build 로 고른다 (B 지문은 gold_chunks)
         return self._build(question, passages)
 
     def generate(
-        self, question: str, passages: list[Passage], version: str, *, callbacks: object = None
+        self, question: str, passages: list[Passage], version: str, *, gold: bool = False, callbacks: object = None
     ) -> GenerationResult:
         """답을 만든다.
 
@@ -89,7 +90,7 @@ class ColabGenerator:
           InputTooLongError: 입력이 MAX_INPUT_TOKENS 를 넘을 때.
           OutputInvalidError: 답에 <think> 가 남았거나 빈 답일 때.
         """
-        del callbacks  # Langfuse 는 서비스에서만 쓴다
+        del gold, callbacks  # 프롬프트는 build 가 정한다 (build_messages 참고). Langfuse 는 서비스에서만 쓴다
         if version != self._version:
             raise ModelConfigError(f"이 노트북은 {self._version} 모델을 올렸습니다 (요청: {version})")
         self._last = None

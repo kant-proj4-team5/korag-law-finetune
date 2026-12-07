@@ -9,10 +9,11 @@
   pdfs/<doc>               개발 문서 PDF (컨텍스트 노트북의 A 형식 지문. B 형식 · 학습은 gold_chunks 를 쓴다)
   code.zip                 작업 트리의 common · generation · evaluation 소스 + 이 폴더의 colab_data.py · colab_eval.py
 
-데이터는 데이터 모듈의 작업 트리에서 읽는다. PDF 는 git 에 없으므로 데이터 모듈 README 대로 먼저 내려받는다.
-  골든데이터셋  packages/data/raw/qa/<split>/law_golden_dataset_<split>*.jsonl (기본 파일 + _hard 처럼 이름을 붙인 추가 파일)
+골든데이터셋은 저장소에 올리지 않고 따로 받아 둔 폴더에서 읽는다 (팀 결정 2026-12-07). PDF 는 git 에 없으므로 데이터 모듈 README 대로 먼저 내려받는다.
+  골든데이터셋  artifacts/golden_dataset/qa/<split>/law_golden_dataset_<split>*.jsonl (기본 파일 + _hard 처럼 이름을 붙인 추가 파일)
   PDF          packages/data/raw/pdf/<split>/<doc>
-데이터 모듈(korag.py)과 같은 규칙으로 고른다: dev 는 모든 파일에서 근거 문서가 없는 예외 문항만 빼고,
+dev 는 모든 파일의 문항을 넣는다. 근거 문서가 없는 예외 문항(question_type '예외:', 범위 밖 · 인젝션 등)도 넣는다:
+지문 없이(또는 일부러 넣은 오답 청크만으로) 모델을 불러 거절 · 되묻기를 본다 (2026-12-07 결정).
 train 은 기본 파일(law_golden_dataset_train.jsonl)을 학습에 쓰지 않는다 (데이터 팀 결정 2026-12-05, TRAIN_INCLUDE_BASE).
 
 이 파일과 colab_data.py · colab_eval.py 는 같은 폴더에 둔다. 저장소 안이면 어느 폴더에서 실행해도 된다 (저장소 루트는 git 으로 찾는다).
@@ -40,7 +41,8 @@ HERE = Path(__file__).resolve().parent
 # 두 노트북이 같이 쓰는 입력 형식 · 생성 코드. code.zip 맨 위에 넣는다
 SHARED = (HERE / "colab_data.py", HERE / "colab_eval.py")
 CODE_DIRS = ("packages/common/src/common", "packages/generation/src/generation", "packages/evaluation/src/evaluation")
-RAW = "packages/data/raw"
+RAW = "packages/data/raw"  # PDF (raw/pdf/<split>/<doc>)
+GOLDEN = "artifacts/golden_dataset/qa"  # 따로 받은 골든데이터셋 (git 밖). 저장소 루트 기준
 DEFAULT_OUT = "artifacts/evaluation/colab_evaluation"
 TRAIN_INCLUDE_BASE = False
 """기본 골든 train 을 학습 후보에 넣을지. 데이터 모듈 korag.py 의 같은 이름 설정을 따른다 (기본 train 답은 서비스 프롬프트 형식이 아니다)."""
@@ -49,6 +51,7 @@ DATA_SUBDIR = "data"  # 입력 데이터(dev_items · train_items · prepare_inf
 OLD_LAYOUT = ("dev_items.jsonl", "prepare_info.json", "chunks.jsonl")
 # 골든 contexts → QAItem.gold_chunks
 GOLD_CHUNK_FIELDS = ("doc_id", "doc", "pages", "chunk_id", "chunk_text", "evidence")
+EXCEPTION_PREFIX = "예외:"  # 근거 문서가 없어도 되는 예외 문항의 question_type 머리 (데이터 모듈 korag.py 와 같다)
 
 
 def git_text(repo: Path, *args: str) -> str:
@@ -69,12 +72,12 @@ def find_repo() -> Path:
 
 
 def golden_files(repo: Path, split: str) -> list[Path]:
-    """데이터 모듈의 골든데이터셋 파일 (기본 파일 먼저, 이름순). train 은 TRAIN_INCLUDE_BASE 가 False 면 기본 파일을 뺀다."""
-    paths = sorted((repo / RAW / "qa" / split).glob(f"law_golden_dataset_{split}*.jsonl"))
+    """따로 받은 골든데이터셋 파일 (기본 파일 먼저, 이름순). train 은 TRAIN_INCLUDE_BASE 가 False 면 기본 파일을 뺀다."""
+    paths = sorted((repo / GOLDEN / split).glob(f"law_golden_dataset_{split}*.jsonl"))
     if split == "train" and not TRAIN_INCLUDE_BASE:
         paths = [p for p in paths if p.stem != f"law_golden_dataset_{split}"]
     if not paths:
-        raise SystemExit(f"골든데이터셋이 없습니다: {repo / RAW / 'qa' / split}")
+        raise SystemExit(f"골든데이터셋이 없습니다: {repo / GOLDEN / split} (따로 받은 골든데이터셋을 여기에 둔다)")
     return paths
 
 
@@ -116,12 +119,13 @@ def build_items(ids: list[str], golden: dict[str, dict]) -> list[dict]:
     wrong = [i for i in ids if golden[i]["split"] != "dev"]
     if wrong:
         raise SystemExit(f"split 이 dev 가 아닌 문항: {wrong}")
-    no_sources = [i for i in ids if not golden[i]["sources"]]
-    if no_sources:
-        raise SystemExit(
-            f"근거 문서가 없는 예외 문항은 dev 에 두지 않습니다 (데이터 모듈과 같은 규칙): {no_sources[:5]}"
-        )
-    no_chunks = [i for i in ids if not golden[i].get("contexts")]
+    not_exception = [
+        i for i in ids if not golden[i]["sources"] and not str(golden[i]["question_type"]).startswith(EXCEPTION_PREFIX)
+    ]
+    if not_exception:
+        raise SystemExit(f"근거 문서가 없는데 예외 문항('{EXCEPTION_PREFIX}')이 아닌 문항: {not_exception[:5]}")
+    # 근거 문서가 없는 예외 문항은 contexts 가 없어도 된다 (지문 없이 모델을 부른다)
+    no_chunks = [i for i in ids if golden[i]["sources"] and not golden[i].get("contexts")]
     if no_chunks:
         raise SystemExit(
             f"contexts(gold_chunks)가 없는 문항 {len(no_chunks)}개: {no_chunks[:5]} (B 형식 지문을 만들 수 없다)"
@@ -133,10 +137,30 @@ def build_items(ids: list[str], golden: dict[str, dict]) -> list[dict]:
             "sources": r["sources"],
             "question": r["question"],
             "answer": r["answer"],
-            "gold_chunks": [{k: c.get(k, []) for k in GOLD_CHUNK_FIELDS} for c in r["contexts"]],
+            "gold_chunks": [{k: c.get(k, []) for k in GOLD_CHUNK_FIELDS} for c in r.get("contexts") or []],
         }
         for r in (golden[i] for i in ids)
     ]
+
+
+def _question_key(text: str) -> str:
+    """같은 질문인지 볼 때 쓰는 키: 공백을 모두 뺀다."""
+    return "".join(text.split())
+
+
+def check_train_split(train_rows: list[dict], dev_rows: list[dict], val_rows: list[dict]) -> None:
+    """학습 문항이 개발 · 최종 문항과 문서 · 질문을 나눠 쓰는지 본다. 겹치면 멈춘다 (문서 단위 분할, 평가 데이터 유출 방지).
+
+    학습 문서는 근거 문서와 contexts 문서를 모두 센다. 개발 · 최종은 근거 문서만 센다 (검색 지문은 학습 대상이 아니다).
+    """
+    train_docs = {c["doc"] for r in train_rows for c in [*r["sources"], *(r.get("contexts") or [])]}
+    train_questions = {_question_key(r["question"]) for r in train_rows}
+    for split, rows in (("dev", dev_rows), ("val", val_rows)):
+        if overlap := train_docs & {s["doc"] for r in rows for s in r["sources"]}:
+            raise SystemExit(f"train 과 {split} 에 같은 문서가 있습니다 (문서 단위 분할 위반): {sorted(overlap)}")
+        same = [r["id"] for r in rows if _question_key(r["question"]) in train_questions]
+        if same:
+            raise SystemExit(f"train 에 {split} 문항과 같은 질문이 있습니다: {same[:5]} (전체 {len(same)}개)")
 
 
 def docs_of(rows: Iterable[dict], split: str) -> dict[str, str]:
@@ -178,7 +202,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # 한글 Windows 콘솔
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument(
-        "--all", action="store_true", help="dev 골든데이터셋 문항 전체 (근거 문서가 없는 예외 문항은 빼고, 파일 순서)"
+        "--all", action="store_true", help="dev 골든데이터셋 문항 전체 (근거 문서가 없는 예외 문항 포함, 파일 순서)"
     )
     p.add_argument("--ids", help="문항 id, 쉼표로 구분 (예: 3363,5870)")
     p.add_argument("--ids-file", type=Path, help="문항 id 를 한 줄에 하나씩 적은 파일")
@@ -192,11 +216,9 @@ def main() -> None:
     out = (args.out or repo / DEFAULT_OUT).resolve()
     dev_files = golden_files(repo, "dev")
     golden = read_golden(dev_files)
-    skipped = [
-        i for i, r in golden.items() if not r["sources"]
-    ]  # 근거 문서가 없는 예외 문항 (데이터 모듈도 dev 에서 뺀다)
-    ids = [i for i in golden if i not in skipped] if args.all else read_ids(args.ids, args.ids_file)
+    ids = list(golden) if args.all else read_ids(args.ids, args.ids_file)
     items = build_items(ids, golden)
+    no_sources = [it["qid"] for it in items if not it["sources"]]  # 근거 문서가 없는 예외 문항
     # val loss 용: 학습 답(train hard 파일)과 같은 형식인 dev 추가 파일 문항. 기본 dev 파일은 답 형식이 달라 손실에 형식 차이가 섞인다
     extra_ids = set(read_golden(f for f in dev_files if f.stem != "law_golden_dataset_dev"))
     val_qids = [i for i in ids if i in extra_ids]
@@ -207,9 +229,8 @@ def main() -> None:
     if args.with_train:
         train_files = golden_files(repo, "train")
         train_rows = list(read_golden(train_files).values())
-        train_docs = {c["doc"] for r in train_rows for c in [*r["sources"], *(r.get("contexts") or [])]}
-        if overlap := train_docs & set(docs):
-            raise SystemExit(f"train 과 dev 에 같은 문서가 있습니다 (문서 단위 분할 위반): {sorted(overlap)}")
+        # 개발 문항은 전체(--all 이 아니어도)와, 최종 평가 문항은 val 골든데이터셋 전체와 비교한다
+        check_train_split(train_rows, list(golden.values()), list(read_golden(golden_files(repo, "val")).values()))
         data_files |= {f.relative_to(repo).as_posix(): sha256(f) for f in train_files}
 
     data_dir = out / DATA_SUBDIR
@@ -235,10 +256,9 @@ def main() -> None:
         ),
         "code_zip_sha256": sha256(out / "code.zip"),
         "data_files": data_files,
-        "data_dirty": bool(git_text(repo, "status", "--porcelain", "--", *data_files)),
         "qids": ids,
         "val_qids": val_qids,
-        "skipped_dev_no_sources": skipped,
+        "dev_no_sources": no_sources,
         "dev_docs": sorted(docs_of(items, "dev")),
         "with_train": args.with_train,
         "train_files": [f.name for f in train_files],
@@ -248,12 +268,11 @@ def main() -> None:
     (data_dir / "prepare_info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     n_train = len(train_rows) if train_files else 0
     print(
-        f"개발 {len(items)}문항 (근거 문서 없는 예외 {len(skipped)}개 뺌) · PDF {len(pdfs)}개"
+        f"개발 {len(items)}문항 (근거 문서 없는 예외 {len(no_sources)}개 포함) · PDF {len(pdfs)}개"
         f"{f' · train {n_train}문항 ({len(train_files)}개 파일)' if train_files else ''} → {out}"
     )
     print(
         f"코드 {info['code_commit'][:12]}{' (커밋 안 된 변경 포함)' if info['code_dirty'] else ''}"
-        f"{' · 데이터 파일에 커밋 안 된 변경 있음' if info['data_dirty'] else ''}"
     )
     print("이 폴더의 내용을 Drive 의 DATA_DIR 에 올린다 (eval/ · sft/ 결과 폴더는 그대로 둔다)")
     print(
