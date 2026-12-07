@@ -108,8 +108,8 @@ class _TimeoutGenerator:
     def __init__(self, inner):
         self.inner = inner
 
-    def build_messages(self, q, ps):
-        return self.inner.build_messages(q, ps)
+    def build_messages(self, q, ps, **k):
+        return self.inner.build_messages(q, ps, **k)
 
     def generate(self, *a, **k):
         raise ModelTimeoutError("timeout")
