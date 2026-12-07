@@ -2,9 +2,10 @@
 
 바꾸면 학습 데이터와 평가 입력이 함께 바뀐다 → 학습 후에 바꿨다면 비교를 처음부터 다시 돌린다.
 
-두 가지 입력을 받는다. 어느 쪽인지는 지문으로 정한다 (common.types.Passage: 지정 원문은 score·rank 가 None).
-- 지정 원문 (GOLD, 프롬프트 A): 검색 없이 QA 의 source PDF · pages 본문을 넣는다. 개발 문항 학습 전후 비교(STEP 1·4).
-- 검색 지문 (SEARCH, 프롬프트 B): 검색기가 고른 지문 형식. SFT 학습 데이터, 최종 평가(STEP 5)와 서비스(STEP 6).
+두 가지 입력을 받는다. 어느 쪽인지는 부르는 쪽이 gold 인자로 정한다 (지문의 score·rank 로 추측하지 않는다:
+SFT 의 gold_chunks 처럼 검색을 거치지 않은 청크도 score·rank 가 비어 있지만 B 로 보내야 한다).
+- 지정 원문 (GOLD, 프롬프트 A, gold=True): 검색 없이 QA 의 source PDF · pages 본문을 넣는다. 개발 문항 학습 전후 비교(STEP 1·4).
+- 검색 지문 (SEARCH, 프롬프트 B, gold=False 기본): 검색기가 고른 지문 형식. SFT 학습 데이터(gold_chunks), 최종 평가(STEP 5)와 서비스(STEP 6).
   두 지시문은 따로 두되 역할·규칙 문장은 같게 쓴다. 문구는 2026-12-07 튜닝 후 확정했다 (docs/prompt_tuning_ab.md). TODO(generation): 최종 청크가 나오면 B 의 길이 맞추기를 정한다.
 """
 
@@ -52,15 +53,20 @@ SEARCH_PROMPT = ChatPromptTemplate.from_messages([("system", SEARCH_SYSTEM_PROMP
 _ROLE = {"system": "system", "human": "user"}
 
 
-def is_gold(passages: list[Passage]) -> bool:
-    """지정 원문인가? 지정 원문은 score·rank 가 모두 None, 검색 지문은 rank 가 있다. 섞이면 호출 측 버그."""
-    if not passages:
-        return False
-    gold = [p.score is None and p.rank is None for p in passages]
-    if any(gold) and not all(gold):
-        raise ValueError("지정 원문(rank 없음)과 검색 지문(rank 있음)이 섞여 있습니다: "
-                         + ", ".join(f"{p.chunk_id}(rank={p.rank})" for p in passages))
-    return all(gold)
+GOLD_ID_PREFIX = "gold:"  # data.gold_passages 가 붙이는 지정 원문 chunk_id 머리 (README '지정 원문 지문 형식')
+
+
+def check_passages(passages: list[Passage], gold: bool) -> None:
+    """고른 프롬프트와 지문이 어긋나면 ValueError. 프롬프트를 고르는 데는 쓰지 않고 실수만 막는다.
+    A(gold=True)에 검색 순위가 있는 지문이 오거나, B(gold=False)에 지정 원문 쪽(gold: id)이 오면 호출 측 버그다."""
+    if gold:
+        bad = [p.chunk_id for p in passages if p.rank is not None]
+        if bad:
+            raise ValueError(f"gold=True(프롬프트 A)인데 검색 순위가 있는 지문이 있습니다: {', '.join(bad)}")
+    else:
+        bad = [p.chunk_id for p in passages if p.chunk_id.startswith(GOLD_ID_PREFIX)]
+        if bad:
+            raise ValueError(f"지정 원문 쪽({', '.join(bad)})은 gold=True(프롬프트 A)로 보내야 합니다")
 
 
 def format_gold(passages: list[Passage]) -> str:
@@ -76,9 +82,10 @@ def format_passages(passages: list[Passage]) -> str:
     return "\n\n".join(f"[S{i}] ({p.source} {p.page}쪽)\n{p.text}" for i, p in enumerate(passages, start=1))
 
 
-def build_messages(question: str, passages: list[Passage]) -> list[dict]:
-    """[system, user]. 길이는 자르지 않는다 (자르기는 context.assemble)."""
-    if is_gold(passages):
+def build_messages(question: str, passages: list[Passage], *, gold: bool = False) -> list[dict]:
+    """[system, user]. gold=True 면 프롬프트 A(지정 원문), 아니면 B. 길이는 자르지 않는다 (자르기는 context.assemble)."""
+    check_passages(passages, gold)
+    if gold:
         msgs = GOLD_PROMPT.format_messages(context=format_gold(passages), question=question.strip())
     else:
         msgs = SEARCH_PROMPT.format_messages(context=format_passages(passages), question=question.strip())
