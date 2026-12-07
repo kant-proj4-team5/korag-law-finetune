@@ -3,9 +3,9 @@
 from common.types import Passage, QAItem
 from evaluation.criteria import CRITERIA
 from evaluation.judge.merge import Judgment
-from evaluation.record import RunRecord, gold_label, gold_of, input_passages
+from evaluation.record import NO_GOLD, RunRecord, gold_label, gold_of, input_passages
 from evaluation.report.tally import failure_cause
-from evaluation.run.checks import NO_GOLD, gold_coverage, gold_pages_in, retrieved_coverage
+from evaluation.run.checks import gold_coverage, gold_pages_in, retrieved_coverage
 
 BASE = {
     "qid": "q",

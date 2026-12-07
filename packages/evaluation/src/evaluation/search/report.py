@@ -13,7 +13,7 @@ from common.interfaces import DataProvider
 from common.io import read_jsonl
 from common.types import Passage, QAItem
 from evaluation.files import ragas_path, search_names, search_path, search_report_path
-from evaluation.run.checks import NO_GOLD
+from evaluation.record import NO_GOLD
 from evaluation.search.metrics import SearchScore, reference_chunk_ids, score_item
 from evaluation.search.ragas_judge import METRICS, ContextJob, ContextJudge, Scores, score_jobs
 from evaluation.search.runs import load_search

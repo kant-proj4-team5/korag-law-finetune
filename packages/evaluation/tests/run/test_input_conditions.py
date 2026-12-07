@@ -16,15 +16,15 @@ class _OldPromptGenerator:
         self._base = base
         self._model_name = model_name
 
-    def build_messages(self, question, passages):
-        messages = self._base.build_messages(question, passages)
+    def build_messages(self, question, passages, *, gold=False):
+        messages = self._base.build_messages(question, passages, gold=gold)
         return [{**messages[0], "content": "기존 지시문"}, *messages[1:]]
 
-    def generate(self, question, passages, version, *, callbacks=None):
-        g = self._base.generate(question, passages, version, callbacks=callbacks)
+    def generate(self, question, passages, version, *, gold=False, callbacks=None):
+        g = self._base.generate(question, passages, version, gold=gold, callbacks=callbacks)
         return g.model_copy(
             update={
-                "messages": self.build_messages(question, g.used_passages),
+                "messages": self.build_messages(question, g.used_passages, gold=gold),
                 "model_name": self._model_name or g.model_name,
             }
         )

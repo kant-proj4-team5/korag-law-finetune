@@ -7,6 +7,7 @@ import pytest
 from common.constants import MAX_NEW_TOKENS
 from common.errors import DataValidationError, RetrievalError
 from common.types import QAItem
+from evaluation.run.runner import PASSAGES_REQUIRED
 
 
 def test_run_records_inputs_and_gold_location(fakes, artifacts, h):
@@ -18,6 +19,40 @@ def test_run_records_inputs_and_gold_location(fakes, artifacts, h):
     assert row["model_name"] == "base-model" and row["messages"][1]["role"] == "user"
     meta = json.loads((artifacts / "final_base.meta.json").read_text(encoding="utf-8"))
     assert meta["counts"] == {"ok": 6} and meta["search"]["top_k"] == 2
+
+
+@pytest.mark.parametrize(("stage", "gold"), [("dev", True), ("final", False)])
+def test_run_sends_gold_prompt_only_for_dev_source_pages(fakes, h, stage, gold):
+    """dev 는 지정 원문 쪽이라 프롬프트 A(gold=True), final 은 검색 지문이라 B(gold=False) 로 보낸다."""
+    gen = fakes.Generator()
+    h.evaluator(fakes, gen).run(stage, "base")
+    assert gen.calls and set(gen.golds) == {gold}  # 프롬프트 해시 · 생성 호출 모두
+
+
+def _with_no_evidence_item(fakes):
+    """근거 문서가 없는 dev 예외 문항(범위 밖 질문)을 더한 데이터."""
+    ex = QAItem(qid="x1", split="dev", sources=[], question="질문 x1", answer="법 관련 질문만 답합니다")
+    return fakes.Data([*fakes.Data().items, ex])
+
+
+def test_run_calls_model_without_passages_for_dev_item_without_evidence(fakes, artifacts, h):
+    gen = fakes.Generator()
+    summary = h.evaluator(fakes, gen, data=_with_no_evidence_item(fakes)).run("dev", "base")
+    row = next(r for r in h.rows(artifacts / "dev_base.jsonl") if r["qid"] == "x1")
+    assert summary["ok"] == 4 and gen.calls == 4
+    assert row["status"] == "ok" and row["retrieved_ids"] == [] and row["gold"] == [] and row["answer"]
+
+
+def test_run_records_passages_required_when_generator_refuses_empty_passages(fakes, artifacts, h):
+    class Strict(fakes.Generator):  # 계약대로 빈 지문을 ValueError 로 막는 생성기 (Endpoint)
+        def generate(self, question, passages, version, *, gold=False, callbacks=None):
+            if not passages:
+                raise ValueError("passages 가 비어 있습니다")
+            return super().generate(question, passages, version, gold=gold, callbacks=callbacks)
+
+    summary = h.evaluator(fakes, Strict(), data=_with_no_evidence_item(fakes)).run("dev", "base")
+    row = next(r for r in h.rows(artifacts / "dev_base.jsonl") if r["qid"] == "x1")
+    assert summary["total"] == 4 and summary["error"] == 1 and row["error_code"] == PASSAGES_REQUIRED
 
 
 def test_run_resumes_after_interruption_without_recalling_done_items(fakes, artifacts, h):
@@ -52,8 +87,8 @@ def test_resume_refuses_results_made_with_another_prompt(fakes, h):
     h.evaluator(fakes).run("dev", "base")
 
     class NewPrompt(fakes.Generator):
-        def build_messages(self, question, passages):
-            msgs = super().build_messages(question, passages)
+        def build_messages(self, question, passages, *, gold=False):
+            msgs = super().build_messages(question, passages, gold=gold)
             return [{"role": "system", "content": "바뀐 지시문"}, msgs[1]]
 
     with pytest.raises(DataValidationError, match="다른 프롬프트"):
@@ -144,8 +179,8 @@ class _NamedGenerator:
     @staticmethod
     def make(fakes, name, named):
         class Gen(fakes.Generator):
-            def generate(self, question, passages, version, *, callbacks=None):
-                return super().generate(question, passages, version).model_copy(update={"model_name": name})
+            def generate(self, question, passages, version, *, gold=False, callbacks=None):
+                return super().generate(question, passages, version, gold=gold).model_copy(update={"model_name": name})
 
         if named:
             Gen.current_model_name = lambda self, version: name

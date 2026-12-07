@@ -1,7 +1,8 @@
 """비교표의 '질문 유형별' 집계에 쓰는 {stage}_question_types.json (문항 id → 질문 유형)을 만든다.
 
 계약의 QAItem 에는 질문 유형이 없어서, 데이터 모듈의 골든데이터셋(question_type 칸)에서 실행 결과의 문항 id 로 찾아 붙인다.
-골든데이터셋은 데이터 모듈과 같은 파일을 읽는다: raw/qa/<폴더>/law_golden_dataset_<분할>*.jsonl (dev → dev, final → val).
+골든데이터셋은 저장소에 올리지 않고 따로 받아 artifacts/golden_dataset/qa/ 에 둔다 (팀 결정 2026-12-07).
+읽는 파일: <골든 폴더>/<폴더>/law_golden_dataset_<분할>*.jsonl (dev → dev, final → val).
 
 저장소 루트에서 실행한다. 결과 폴더는 ARTIFACTS_DIR 로 고른다 (그 안의 eval/ 에 실행 결과가 있어야 한다).
 
@@ -26,8 +27,8 @@ from evaluation.settings import STAGES
 
 logger = logging.getLogger(__name__)
 
-QA_DIR = Path("packages/data/raw/qa")
-"""데이터 모듈의 골든데이터셋 폴더 (저장소 루트 기준)."""
+QA_DIR = Path("artifacts/golden_dataset/qa")
+"""따로 받은 골든데이터셋 폴더 (저장소 루트 기준). ARTIFACTS_DIR 을 따르지 않는다: 이 명령은 ARTIFACTS_DIR 을 실행 폴더로 바꿔 놓고 돈다."""
 GOLDEN_FOLDER: dict[str, str] = {"dev": "dev", "final": "val"}
 """평가 단계 → 골든데이터셋 폴더 · 파일 이름 뒤 (데이터 모듈 korag.py 의 분할과 같다)."""
 
@@ -37,7 +38,9 @@ def golden_files(stage: Stage, qa_dir: Path = QA_DIR) -> list[Path]:
     folder = GOLDEN_FOLDER[stage]
     files = sorted((qa_dir / folder).glob(f"law_golden_dataset_{folder}*.jsonl"))
     if not files:
-        raise FileNotFoundError(f"골든데이터셋이 없습니다: {qa_dir / folder} (저장소 루트에서 실행하세요)")
+        raise FileNotFoundError(
+            f"골든데이터셋이 없습니다: {qa_dir / folder} (따로 받은 골든데이터셋을 {QA_DIR} 에 두고 저장소 루트에서 실행하세요)"
+        )
     return files
 
 

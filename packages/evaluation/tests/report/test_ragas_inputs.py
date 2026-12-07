@@ -30,7 +30,8 @@ def _labeled_generator(fakes, **options):
     """지문을 생성 모듈과 같은 `[S1] (문서 쪽)` 표기로 넣는 생성기."""
 
     class Labeled(fakes.Generator):
-        def build_messages(self, question, passages):
+        def build_messages(self, question, passages, *, gold=False):
+            del gold  # 지시문만 바뀌므로 이 테스트와 상관없다
             body = "\n\n".join(f"[S{i}] ({p.source} {p.page}쪽)\n{p.text}" for i, p in enumerate(passages, start=1))
             return [
                 {"role": "system", "content": "지시문"},
