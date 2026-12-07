@@ -7,7 +7,7 @@
 
 실행 결과 한 줄의 칸은 record.RunRecord 에 있다. 결과 파일은 실행 이름(files.run_name)마다 하나다.
 입력 조건(settings.CONDITIONS)은 평가기가 아니라 데이터 제공자 · 생성기가 정한다 (지문 · 프롬프트를 바꿔 끼운 노트북).
-평가기는 조건별로 결과 파일을 나누고 기록만 한다.
+평가기는 조건별로 결과 파일을 나누고 기록만 한다. 생성기에 넘기는 gold(프롬프트 A/B)는 단계로 정한다 (contexts.uses_gold).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from typing import Protocol, runtime_checkable
 from common.constants import MAX_NEW_TOKENS
 from common.errors import DataValidationError, ProjectError
 from common.interfaces import DataProvider, Generator, Retriever
-from common.types import Passage, QAItem, Stage
+from common.types import GenerationResult, Passage, QAItem, Stage
 from evaluation.files import (
     Runs,
     append_record,
@@ -35,12 +35,17 @@ from evaluation.files import (
     split_run,
     write_json,
 )
-from evaluation.record import Message, PassageRef, RunRecord, gold_of
+from evaluation.record import Message, PassageRef, RunRecord, gold_of, has_evidence
 from evaluation.run.checks import check_separation, gold_pages_in, items_hash
-from evaluation.run.contexts import context_sha, prepare_contexts, search_key, sha
+from evaluation.run.contexts import context_sha, prepare_contexts, search_key, sha, uses_gold
 from evaluation.settings import RUN_NAMES
 
 logger = logging.getLogger(__name__)
+
+NO_CONTEXT = "no_context"
+"""검색 결과가 없어 모델을 부르지 않은 실패 (서비스 응답 status 의 no_context 와 같은 뜻)."""
+PASSAGES_REQUIRED = "passages_required"
+"""지문 없이 부를 수 없는 생성기(Endpoint)가 예외 문항을 거부한 실패. NO_CONTEXT 와 따로 센다."""
 
 
 @runtime_checkable
@@ -76,10 +81,10 @@ class Runner:
         self._generator = generator
         self._top_k = top_k
 
-    def prompt_sha256(self) -> str:
-        """프롬프트 틀(지시문 · 형식)의 해시. 지문 없이 자리표시자 질문으로 만든 입력을 해시한다."""
+    def prompt_sha256(self, stage: Stage) -> str:
+        """이 단계에서 쓰는 프롬프트 틀(지시문 · 형식)의 해시. 지문 없이 자리표시자 질문으로 만든 입력을 해시한다."""
         # 실제 질문 · 지문을 넣으면 문항마다 해시가 달라진다. 틀만 비교하려고 빈 지문과 자리표시자를 넣는다
-        return sha(self._generator.build_messages("{question}", []))
+        return sha(self._generator.build_messages("{question}", [], gold=uses_gold(stage)))
 
     def run(self, stage: Stage, version: str, *, condition: str | None = None) -> dict[str, object]:
         """고정 평가 문항 전체를 실행한다. 끊긴 실행이면 남은 문항만 돈다. 요약(건수)을 돌려준다.
@@ -99,7 +104,7 @@ class Runner:
         path = run_path(stage, name)
         done = read_records(path)
         resumed = len(done)
-        self._check_resumable(path, done, items, contexts, self._expected_model_name(version))
+        self._check_resumable(stage, path, done, items, contexts, self._expected_model_name(version))
         todo = items[resumed:]
         if done:
             logger.info(
@@ -112,7 +117,7 @@ class Runner:
             )
         # 이어서 실행하면 처음 시각을 둔다. 결과 파일을 지우고 처음부터 다시 돌리면 남은 meta 의 예전 시각을 쓰지 않는다
         started_at = (read_json(meta_path(stage, name)).get("started_at") if done else None) or now()
-        prompt = self.prompt_sha256()
+        prompt = self.prompt_sha256(stage)
         if todo:
             self._generator.warmup(version)  # 잠든 Endpoint 를 먼저 깨워 첫 문항만 503 으로 실패하지 않게 한다
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +145,7 @@ class Runner:
 
     def _check_resumable(
         self,
+        stage: Stage,
         path: Path,
         done: Sequence[RunRecord],
         items: Sequence[QAItem],
@@ -157,7 +163,7 @@ class Runner:
             raise DataValidationError(
                 f"{path} 의 문항이 지금 평가 문항과 다릅니다. 평가 문항이 바뀌었다면 이 파일을 지우고 다시 실행하세요"
             )
-        prompt = self.prompt_sha256()
+        prompt = self.prompt_sha256(stage)
         for r in done:
             passages = contexts[r.qid]
             # 해시가 없는(None) 행은 이 검사를 넣기 전에 기록한 결과라 지문 id 비교만 한다
@@ -173,30 +179,28 @@ class Runner:
     def _run_one(
         self, stage: Stage, version: str, item: QAItem, passages: list[Passage], search_error: Mapping[str, str] | None
     ) -> RunRecord:
-        failed = RunRecord(
-            qid=item.qid,
-            stage=stage,
-            version=version,
-            question=item.question,
-            reference_answer=item.answer,
-            gold=gold_of(item),
-            retrieved_ids=tuple(p.chunk_id for p in passages),
-            retrieved=tuple(PassageRef.of(p) for p in passages),
-            gold_pages_retrieved=tuple(gold_pages_in(item, passages)),
-            gold_pages_in_input=None,  # 모델을 부르지 못하면 입력을 알 수 없다 (0 이 아니라 None)
-            context_sha256=context_sha(passages),
-            status="error",
-        )
+        failed = _failed_record(stage, version, item, passages)
         # 모델을 부르지 못하는 경우(검색 실패 · 검색 결과 없음)도 건너뛰지 않고 실패로 기록한다
         if search_error:
             return replace(failed, error_code=search_error["error_code"], error=search_error["error"])
-        if not passages:
-            return replace(failed, error_code="no_context", error="검색 결과가 없어 모델을 부르지 않았습니다")
+        # 근거 문서가 없는 dev 예외 문항(범위 밖 · 인젝션 · 되묻기 등)은 넣을 원문이 없어도 모델을 부른다 (거절 · 되묻기를 보는 문항)
+        no_evidence_item = stage == "dev" and not has_evidence(failed.gold)
+        if not passages and not no_evidence_item:
+            return replace(failed, error_code=NO_CONTEXT, error="검색 결과가 없어 모델을 부르지 않았습니다")
         try:
-            g = self._generator.generate(item.question, passages, version)
+            g = self._generator.generate(item.question, passages, version, gold=uses_gold(stage))
         except ProjectError as e:
             logger.exception("qid=%s 실패 [%s]", item.qid, e.code)
             return replace(failed, error_code=e.code, error=str(e))
+        except ValueError as e:
+            if passages:
+                raise
+            # 계약(Generator.generate)은 빈 지문을 ValueError 로 막는다. 그런 생성기(Endpoint)는 지문 없이 부를 수 없다
+            return replace(failed, error_code=PASSAGES_REQUIRED, error=f"생성기가 지문 없는 입력을 받지 않습니다: {e}")
+        return self._answered(failed, item, g)
+
+    def _answered(self, failed: RunRecord, item: QAItem, g: GenerationResult) -> RunRecord:
+        """실패 틀(failed)에 생성 결과를 채운 응답 성공 행."""
         output_tokens = self._output_tokens()
         return replace(
             failed,
@@ -301,6 +305,24 @@ def judged_versions(runs: Runs) -> list[str]:
     """판정 · 비교할 실행 이름. 실제 모델 결과가 하나라도 있으면 mock 은 뺀다."""
     real = [n for n in runs if not _is_mock(n)]
     return real or list(runs)
+
+
+def _failed_record(stage: Stage, version: str, item: QAItem, passages: Sequence[Passage]) -> RunRecord:
+    """모델을 부르기 전에 정해지는 칸만 채운 실패 행. 응답에 성공하면 Runner._answered 가 나머지를 채운다."""
+    return RunRecord(
+        qid=item.qid,
+        stage=stage,
+        version=version,
+        question=item.question,
+        reference_answer=item.answer,
+        gold=gold_of(item),
+        retrieved_ids=tuple(p.chunk_id for p in passages),
+        retrieved=tuple(PassageRef.of(p) for p in passages),
+        gold_pages_retrieved=tuple(gold_pages_in(item, passages)),
+        gold_pages_in_input=None,  # 모델을 부르지 못하면 입력을 알 수 없다 (0 이 아니라 None)
+        context_sha256=context_sha(passages),
+        status="error",
+    )
 
 
 def by_qid(runs: Runs, versions: Sequence[str]) -> dict[str, dict[str, RunRecord]]:

@@ -13,11 +13,10 @@ from common.checks import validate_split
 from common.interfaces import DataProvider
 from common.types import Passage, QAItem
 from evaluation.files import checks_path, now, write_json
-from evaluation.record import PageKey, RunRecord, gold_of, page_keys
+from evaluation.record import NO_GOLD, PageKey, RunRecord, gold_of, page_keys
 from evaluation.settings import STAGES
 from evaluation.text import squash
 
-NO_GOLD = "해당 없음"  # 근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등): 근거를 찾았는지 따질 대상이 아니다
 
 
 def items_hash(items: Sequence[QAItem]) -> str:

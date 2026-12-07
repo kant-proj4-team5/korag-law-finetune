@@ -208,7 +208,10 @@ def _context(record: RunRecord) -> str | None:
     """그 답이 받은 지문: 실제 입력의 지문 머리줄 · 본문 (질문 · 프롬프트 틀은 뺀다). 실제 입력이 없으면 None.
 
     지문 표기를 찾지 못한 입력은 user 메시지 전체를 그대로 준다 (지문을 빠뜨린 채 c4 를 판정하지 않게).
+    지문 없이 부른 답(근거 문서가 없는 예외 문항)은 빈 문자열이다: 질문 · 지시 틀을 지문으로 주지 않는다.
     """
+    if record.messages and record.used_ids == ():
+        return ""
     passages = input_passages(record)
     if passages is not None:
         return "\n\n".join(f"{head}\n{body}" for head, body in passages)
@@ -252,7 +255,7 @@ def applies_messages(by_version: Mapping[str, RunRecord]) -> Messages:
 def answer_messages(record: RunRecord, gold_text: str | None, criteria: Sequence[str]) -> Messages:
     """답 하나의 판정 요청. 모델 이름 · 라벨 · 다른 답은 넣지 않는다 (같은 답 · 같은 지문이면 요청이 같다)."""
     context = _context(record) or ""
-    same = gold_text is not None and context == gold_text
+    same = bool(gold_text) and context == gold_text
     user = _item_block(record, gold_text, "아래 [받은 지문] 참고 (같은 본문)" if same else "")
     user += [f"[받은 지문]\n{context or '없음'}", f"[답]\n{record.answer or ''}"]
     shape = dict.fromkeys(criteria, "Y 또는 N") | {

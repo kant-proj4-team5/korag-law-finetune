@@ -40,7 +40,8 @@ from evaluation.judge.applies import check_applies_lock, load_applies
 from evaluation.judge.merge import Judgment, OverlapStats, merge_judgments
 from evaluation.judge.plan import JudgePlan, load_key, load_plan
 from evaluation.judge.review import DISCORDANT, OTHERS, ReviewStats, llm_judgments
-from evaluation.record import RunRecord, gold_label
+from evaluation.question_types import QA_DIR
+from evaluation.record import NO_GOLD, RunRecord, gold_label, has_evidence
 from evaluation.report.html import AnswerView, ItemView, write_html
 from evaluation.report.ragas_inputs import InputScores, load_input_scores
 from evaluation.report.tally import (
@@ -65,7 +66,7 @@ from evaluation.report.tally import (
     unsupported_citations,
     value_match,
 )
-from evaluation.run.checks import NO_GOLD, gold_coverage, retrieved_coverage
+from evaluation.run.checks import gold_coverage, retrieved_coverage
 from evaluation.run.conditions import (
     Comparison,
     ComparisonKind,
@@ -73,7 +74,7 @@ from evaluation.run.conditions import (
     comparisons,
     environment_summary,
 )
-from evaluation.run.runner import by_qid, judged_versions, load_runs
+from evaluation.run.runner import PASSAGES_REQUIRED, by_qid, judged_versions, load_runs
 from evaluation.search.ragas_judge import METRICS
 from evaluation.settings import (
     AGREEMENT_MIN,
@@ -515,6 +516,11 @@ def _run_section(runs: Runs) -> list[str]:
         "끊긴 답도 응답 성공으로 두고 판정한다. 끊김 건수의 분모는 출력 토큰 수를 아는 답이다 "
         f"(생성기가 알려 주지 않은 답은 '{MISSING}')."
     )
+    if any(r.error_code == PASSAGES_REQUIRED for rs in runs.values() for r in rs):
+        note += (
+            f" {PASSAGES_REQUIRED} 는 근거 문서가 없는 예외 문항을 지문 없이 부르지 못한 생성기(Endpoint)의 실패다. "
+            "모델 답의 실패가 아니며, 예외 문항은 지문 없이 부를 수 있는 Colab 생성기로 실행한다."
+        )
     return ["## 실행 결과 (평가 문항 전체)", "", *_table(header, rows), "", note, "", *_shape_section(runs)]
 
 
@@ -522,7 +528,7 @@ def _shape_section(runs: Runs) -> list[str]:
     """답 모양 자동 보조 지표. 판정 · 버전 선택에 쓰지 않는다."""
     rows = []
     for v, rs in runs.items():
-        s = answer_shape(rs)
+        s = answer_shape([r for r in rs if has_evidence(r.gold)])
         values = f"{s.values_matched} / {s.values_total}" if s.values_total else MISSING
         cites = f"{s.unsupported_answers} / {s.cited_answers}" if s.cited_answers else "인용 없음"
         rows.append(
@@ -536,8 +542,24 @@ def _shape_section(runs: Runs) -> list[str]:
                 _decimal(s.char_f1, MISSING),
             ]
         )
+        exceptions = [r for r in rs if not has_evidence(r.gold)]
+        if exceptions:
+            e = answer_shape(exceptions)
+            rows.append(
+                [
+                    f"{run_title(v)} · 예외 문항",
+                    e.answered,
+                    _decimal(e.length_ratio, MISSING),
+                    NO_GOLD,
+                    NO_GOLD,
+                    NO_GOLD,
+                    _decimal(e.char_f1, MISSING),
+                ]
+            )
     note = (
-        "자동 보조 지표 (판정 · 버전 선택에 쓰지 않는다). 길이 비율이 줄었다면 빠진 조건이 없는지 c2 · c3 판정으로 확인한다. "
+        "자동 보조 지표 (판정 · 버전 선택에 쓰지 않는다). "
+        "근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등)은 '· 예외 문항' 행에 따로 세고, 받은 지문과 비교하는 세 칸은 '해당 없음'이다. "
+        "길이 비율이 줄었다면 빠진 조건이 없는지 c2 · c3 판정으로 확인한다. "
         "수치 일치는 참고 답과 지문에 함께 나오는 숫자 표현(10일, 100분의 2 …)이 답에도 있는 수다 (c3 보조). "
         "근거 없는 조문 인용은 지문에 없는 제N조 · 별표 N 을 말한 답 수다 (c4 보조). "
         "글자 F1 은 답이 짧아져도 오를 수 있어 길이 비율과 함께 본다 (튜터 실험의 f1 과 정의가 다를 수 있다)."
@@ -750,7 +772,14 @@ def _question_type_section(
     types = read_json(question_types_path(stage))
     title = "### 질문 유형별 (판정 문항, 건수만. 유형별 분모가 작아 비율로 말하지 않는다)"
     if not types:
-        return ["", title, "", f"{MISSING} ({question_types_path(stage).name} 없음)", ""]
+        return [
+            "",
+            title,
+            "",
+            f"{MISSING} ({question_types_path(stage).name} 없음. 따로 받은 골든데이터셋을 {QA_DIR} 에 두고 "
+            "저장소 루트에서 `python -m evaluation.question_types` 로 만든다)",
+            "",
+        ]
     if not comps:
         return ["", title, "", "비교할 실행 쌍이 없어 만들지 않았다", ""]
     groups: dict[str, list[str]] = {}

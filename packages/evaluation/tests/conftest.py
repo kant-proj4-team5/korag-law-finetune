@@ -108,14 +108,16 @@ class FakeGenerator:
         self.fail = fail or set()
         self.use_first = use_first
         self.calls = 0
+        self.golds: list[bool] = []  # build_messages · generate 가 받은 gold 인자 (프롬프트 A/B)
 
-    def build_messages(self, question, passages):
+    def build_messages(self, question, passages, *, gold=False):
+        self.golds.append(gold)
         return [
             {"role": "system", "content": "지시문"},
             {"role": "user", "content": "\n".join(p.text for p in passages) + f"\n질문: {question}"},
         ]
 
-    def generate(self, question, passages, version, *, callbacks=None):
+    def generate(self, question, passages, version, *, gold=False, callbacks=None):
         self.calls += 1
         qid = question.removeprefix("질문 ")
         if (version, qid) in self.fail:
@@ -127,7 +129,7 @@ class FakeGenerator:
             model_name=f"{version}-model",
             used_passages=used,
             dropped_passages=[p.chunk_id for p in passages[len(used) :]],
-            messages=self.build_messages(question, used),
+            messages=self.build_messages(question, used, gold=gold),
             input_tokens=10,
             latency_ms=1.0,
         )
@@ -144,9 +146,9 @@ class TokenGenerator(FakeGenerator):
         self.tokens = tokens
         self.last: int | None = None
 
-    def generate(self, question, passages, version, *, callbacks=None):
+    def generate(self, question, passages, version, *, gold=False, callbacks=None):
         self.last = None
-        result = super().generate(question, passages, version, callbacks=callbacks)
+        result = super().generate(question, passages, version, gold=gold, callbacks=callbacks)
         self.last = self.tokens.get(question.removeprefix("질문 "))
         return result
 

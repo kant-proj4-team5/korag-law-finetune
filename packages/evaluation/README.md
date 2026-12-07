@@ -120,11 +120,15 @@ src/evaluation/
 uv run python -m app.cli eval-run --stage dev --version base    # 끊기면 같은 명령으로 이어서
 uv run python -m app.cli eval-sheet --stage dev                 # 1차: 해당 기준 시트 judge_dev_applies.csv (모델 답 없음)
 uv run python -m app.cli eval-sheet --stage dev                 # 2차: 해당 기준을 다 채운 뒤. judge_dev_j1.csv · j2.csv 를 판정자에게, judge_dev_key.csv 는 실행 담당이 보관
-uv run python -m evaluation.question_types --stage dev          # (선택) dev_question_types.json — 비교표 질문 유형별 집계
+uv run python -m evaluation.question_types --stage dev          # (선택) dev_question_types.json — 비교표 질문 유형별 집계. 골든데이터셋은 따로 받아 artifacts/golden_dataset/qa/ 에 둔다
 uv run python -m app.cli eval-compare --stage dev               # report_dev.md, judge_dev.csv (가림 해제)
 ```
 
 개발 문항 A · B-1 · B-2 실행은 GPU 가 필요해 Colab 에서 한다. Colab 노트북과 업로드 스크립트는 별도 PR 로 올린다.
+근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등)은 지문 없이 모델을 부른다. 계약대로 빈 지문을 막는 생성기(Endpoint, `app.cli eval-run`)는 이 문항을 부르지 못해 `passages_required` 실패로 남으므로, 예외 문항은 Colab 생성기로 실행한다.
+
+개발 문항 목록 변경 기록 (기본 모델 답을 본 뒤 바뀐 것)
+- 2026-12-07: 최종 골든데이터셋(`artifacts/golden_dataset/qa`)으로 바꾸면서 근거 문서가 없는 예외 문항 16개를 더해 202 → 218문항이 됐다. 문항을 빼지 않고 더하기만 했고, 근거 쪽 · 지정 원문도 새 데이터로 바뀌어 A · B-1 · B-2 를 모두 새 목록으로 다시 실행한다. 이전 실행 결과는 비교에 쓰지 않는다.
 A 는 노트북이 지문(PDF 쪽)과 생성기(기존 프롬프트)를 바꿔 끼우고 `run("dev", "base", condition="pdf")` 로 돌린다. `app.cli eval-run` 에는 입력 조건 옵션이 없다.
 판정 시트는 입력 조건이 다른 실행이 섞이면 `input_context` 대신 답마다 `<라벨>_input` 을 보여 준다. 이때 A 는 입력이 달라 구별되므로, 모델 가림은 B-1 · B-2 사이에만 지켜진다.
 Colab 실행 폴더를 내려받아 `ARTIFACTS_DIR` 로 지정하면 위의 `eval-sheet` · `eval-compare` 를 쓴다. 이 명령은 앱 전체를 조립하므로 `DATA_PROVIDER=korag` 를 두고, 데이터 모듈 결과(`artifacts/processed/`)를 실행 폴더의 `processed/` 로 복사해 둔다. 아래 `evaluation.pipeline` 은 둘 다 필요 없다.

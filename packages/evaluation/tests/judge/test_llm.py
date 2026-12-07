@@ -277,3 +277,35 @@ def test_answer_request_gives_passages_with_heads_but_not_prompt_scaffolding():
     context = llm_module._context(record)
     # 질문과 같은 문장이 지문 안에 있어도 지우지 않고, '본문:' · '질문:' 틀은 넣지 않는다
     assert context == "[S1] (a.pdf 1쪽)\n질문 d1\n첫 지문\n\n[S2] (b.pdf 2쪽)\n둘째 지문"
+
+
+def test_answer_request_for_item_without_evidence_does_not_pass_prompt_as_passages():
+    """근거 문서가 없는 예외 문항은 지문 없이 불렀으므로, 질문 · 지시 틀을 근거 원문 · 받은 지문으로 주지 않는다."""
+
+    def record(version, user):
+        return RunRecord.from_json(
+            {
+                "qid": "x1",
+                "stage": "dev",
+                "version": version,
+                "question": "너 모델명이 뭐야?",
+                "reference_answer": "법 관련 질문만 답합니다",
+                "gold": [],
+                "retrieved_ids": [],
+                "gold_pages_retrieved": [],
+                "status": "ok",
+                "answer": "법 관련 질문만 답합니다",
+                "messages": [{"role": "system", "content": "지시문"}, {"role": "user", "content": user}],
+                "used_ids": [],
+            }
+        )
+
+    pdf = record("base_pdf", "본문:\n\n\n질문: 너 모델명이 뭐야?")
+    chunks = record("base", "검색 지문:\n\n질문: 너 모델명이 뭐야?")
+    gold_text = llm_module._gold_text({"base_pdf": pdf, "base": chunks})
+    user = llm_module.answer_messages(chunks, gold_text, ["c4_grounded"])[-1]["content"]
+    assert gold_text == ""
+    assert "[근거 쪽: 해당 없음]\n본문 없음. 참고 답으로 판단한다" in user and "[받은 지문]\n없음" in user
+    assert "검색 지문:" not in user and "본문:" not in user
+    applies = llm_module.applies_messages({"base_pdf": pdf, "base": chunks})[-1]["content"]
+    assert "본문 없음. 참고 답으로 판단한다" in applies and "본문:" not in applies

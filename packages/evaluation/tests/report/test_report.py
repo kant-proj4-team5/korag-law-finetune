@@ -3,6 +3,7 @@
 import json
 
 from common.constants import MAX_NEW_TOKENS
+from common.types import QAItem
 from evaluation import CRITERIA
 from evaluation.record import RunRecord
 from evaluation.report.tally import char_f1, source_overlap, unsupported_citations, value_match
@@ -125,7 +126,7 @@ def test_source_overlap_ignores_the_question_text():
     )
 
 
-def _row(answer, reference, context, question="질문?"):
+def _row(answer, reference, context, question="질문?", gold=None):
     """지표 계산용 실행 결과 한 줄 (응답 성공, user 메시지 = 지문 + 질문)."""
     return RunRecord.from_json(
         {
@@ -134,7 +135,7 @@ def _row(answer, reference, context, question="질문?"):
             "version": "base",
             "question": question,
             "reference_answer": reference,
-            "gold": {"doc_id": "d", "source": "d.pdf", "pages": [1]},
+            "gold": {"doc_id": "d", "source": "d.pdf", "pages": [1]} if gold is None else gold,
             "retrieved_ids": [],
             "retrieved": [],
             "gold_pages_retrieved": [],
@@ -182,3 +183,21 @@ def test_value_and_citation_checks_do_not_match_inside_other_numbers():
     assert value_match(_row("11일 이내", "1일 이내", "1일 이내 … 11일")) == (0, 1)
     row = _row("제1조 와 제7조의2 에 따라", "참고", "제10조 · 제7조의2 · 제1조의2")
     assert unsupported_citations(row) == ["제1조"]  # 지문의 제10조 · 제1조의2 는 제1조 가 아니다
+
+
+def test_context_metrics_skip_items_without_evidence():
+    # 지문 없이 부른 예외 문항: user 메시지에 남는 지시문을 지문으로 세지 않는다
+    row = _row("제1조 에 따라 10일 이내", "10일 이내", "제1조 10일 이내", gold=[])
+    assert source_overlap(row) is None and value_match(row) is None and unsupported_citations(row) is None
+    assert char_f1(row) is not None
+
+
+def test_report_shows_items_without_evidence_in_a_separate_shape_row(fakes, artifacts, h):
+    ex = QAItem(qid="x1", split="dev", sources=[], question="질문 x1", answer="법 관련 질문만 답합니다")
+    ev = h.evaluator(fakes, data=fakes.Data([*fakes.Data().items, ex]))
+    ev.run("dev", "base")
+    ev.run("dev", "sft")
+    report = ev.compare("dev")
+    # 일반 행은 근거 문서가 있는 3문항만, 예외 행은 지문 비교 세 칸이 '해당 없음'
+    assert "| base | 3 | 2.33 | 0.00 |" in report
+    assert "| base · 예외 문항 | 1 |" in report and "| 해당 없음 | 해당 없음 | 해당 없음 |" in report

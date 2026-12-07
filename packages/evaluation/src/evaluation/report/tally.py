@@ -19,8 +19,8 @@ from common.types import Stage
 from evaluation.criteria import CRITERIA
 from evaluation.judge.merge import Judgment
 from evaluation.judge.plan import JudgePlan
-from evaluation.record import RunRecord
-from evaluation.run.checks import NO_GOLD, coverage_record, gold_coverage, retrieved_coverage
+from evaluation.record import RunRecord, has_evidence
+from evaluation.run.checks import coverage_record, gold_coverage, retrieved_coverage
 from evaluation.text import bigrams, squash
 
 FOUR_WAY = ("둘 다 충족", "개선", "악화", "둘 다 미충족")
@@ -56,7 +56,10 @@ class OutputLimit:
 
 @dataclass(frozen=True)
 class AnswerShape:
-    """한 버전의 응답 성공 답을 참고 답 · 원문과 비교한 자동 보조 지표. 판정 · 버전 선택에 쓰지 않는다."""
+    """한 버전의 응답 성공 답을 참고 답 · 원문과 비교한 자동 보조 지표. 판정 · 버전 선택에 쓰지 않는다.
+
+    예외 문항(근거 문서 없음)만 모아 계산하면 원문 겹침 · 수치 일치 · 조문 인용은 비어 있다 (None · 0).
+    """
 
     answered: int
     """응답 성공 답 수 (분모)."""
@@ -85,9 +88,15 @@ CITATION = re.compile(r"(?:제\s*\d+\s*조(?:\s*의\s*\d+)?|별표\s*\d+)")
 
 
 def _context(record: RunRecord) -> str | None:
-    """모델이 받은 지문: user 메시지에서 질문 문장을 뺀 것. 실제 입력이 없으면 None."""
+    """모델이 받은 지문: user 메시지에서 질문 문장을 뺀 것. 실제 입력이 없거나 예외 문항이면 None.
+
+    예외 문항은 지문 없이 부르거나(개발) 근거와 무관한 검색 지문을 받아(최종) 지문과 비교할 뜻이 없다.
+    지문 없이 부른 입력에서 질문을 빼면 지시문만 남아 그것을 지문으로 세게 된다.
+    """
     users = [m.content for m in record.messages or () if m.role == "user"]
-    return "".join(users).replace(record.question, "") if users else None
+    if not users or not has_evidence(record.gold):
+        return None
+    return "".join(users).replace(record.question, "")
 
 
 def length_ratio(record: RunRecord) -> float | None:
@@ -97,7 +106,7 @@ def length_ratio(record: RunRecord) -> float | None:
 
 
 def source_overlap(record: RunRecord) -> float | None:
-    """답의 2글자 조각 중 모델이 받은 지문에 있는 비율. 답이나 실제 입력이 없으면 None."""
+    """답의 2글자 조각 중 모델이 받은 지문에 있는 비율. 답 · 실제 입력이 없거나 예외 문항이면 None."""
     target, context = bigrams(record.answer or ""), _context(record)
     if not target or context is None:
         return None
@@ -105,7 +114,7 @@ def source_overlap(record: RunRecord) -> float | None:
 
 
 def value_match(record: RunRecord) -> tuple[int, int] | None:
-    """(답에 있는 수, 확인할 수). 확인할 숫자 표현은 참고 답에 나오고 지문에도 있는 것. 답 · 입력이 없으면 None."""
+    """(답에 있는 수, 확인할 수). 확인할 숫자 표현은 참고 답에 나오고 지문에도 있는 것. 답 · 입력이 없거나 예외 문항이면 None."""
     answer, context = squash(record.answer or ""), _context(record)
     if not answer or context is None:
         return None
@@ -127,7 +136,7 @@ def _has_citation(text: str, citation: str) -> bool:
 
 
 def unsupported_citations(record: RunRecord) -> list[str] | None:
-    """답에 나온 조문 번호 중 받은 지문에 없는 것. 답 · 입력이 없으면 None."""
+    """답에 나온 조문 번호 중 받은 지문에 없는 것. 답 · 입력이 없거나 예외 문항이면 None."""
     context = _context(record)
     if not record.answer or context is None:
         return None
@@ -207,7 +216,7 @@ def failure_cause(stage: Stage, record: RunRecord, judgment: Judgment | None, ve
     if judgment is None or satisfied(judgment, version) is not False:
         return None
     # 여기부터는 미충족. 근거 페이지가 어디까지 갔는지로 검색 · 입력 단계 문제부터 가려낸다
-    if gold_coverage(record) == NO_GOLD:
+    if not has_evidence(record.gold):
         return "근거 해석 오류"
     if stage == "final" and retrieved_coverage(record) != "전부":
         return "검색 근거 부족"

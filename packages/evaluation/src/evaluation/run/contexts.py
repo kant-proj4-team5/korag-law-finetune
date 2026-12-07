@@ -1,6 +1,6 @@
 """모델에 줄 지문 준비.
 
-- dev: 검색하지 않고 문항의 지정 원문(근거 페이지)을 그대로 넣는다
+- dev: 검색하지 않고 문항의 지정 원문(근거 페이지)을 그대로 넣는다. 생성기에 gold=True(프롬프트 A)로 보낸다
 - final: 처음 실행한 버전이 질문만으로 검색해 final_contexts.jsonl 에 저장하고, 다음 버전은 그 파일을 쓴다
   (발제: 문항당 검색 1회, 두 모델에 같은 지문을 같은 순서로). 검색 설정이 바뀌었으면 예전 결과를 쓰지 않고 멈춘다
 """
@@ -66,6 +66,14 @@ def search_key(data: DataProvider, retriever: Retriever | None, top_k: int) -> d
     }
 
 
+def uses_gold(stage: Stage) -> bool:
+    """이 단계의 지문을 생성기에 gold=True(프롬프트 A)로 보내는지.
+
+    dev 지문은 DataProvider.gold_passages(지정 원문 쪽)라 A, final 지문은 검색 결과라 B 다 (common.interfaces.Generator).
+    """
+    return stage == "dev"
+
+
 def prepare_contexts(
     data: DataProvider, retriever: Retriever | None, top_k: int, stage: Stage, items: Sequence[QAItem]
 ) -> tuple[dict[str, list[Passage]], dict[str, dict[str, str]]]:
@@ -78,7 +86,7 @@ def prepare_contexts(
     Raises:
       DataValidationError: 저장된 검색 결과가 다른 평가 문항 · 검색 설정으로 만들어졌거나, final 인데 검색기가 없을 때.
     """
-    if stage == "dev":  # 개발 문항은 검색하지 않고 정답 근거 페이지(지정 원문)를 그대로 넣는다
+    if uses_gold(stage):  # 개발 문항은 검색하지 않고 정답 근거 페이지(지정 원문)를 그대로 넣는다
         return {i.qid: data.gold_passages(i) for i in items}, {}
     path = contexts_path()
     key = search_key(data, retriever, top_k)

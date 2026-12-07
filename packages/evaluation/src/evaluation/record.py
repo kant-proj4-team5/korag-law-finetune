@@ -18,6 +18,8 @@ Status = Literal["ok", "error"]
 
 PageKey = tuple[str, int]
 """근거 쪽 하나: (문서 id, 쪽 번호 1부터). 문항의 근거 문서가 여러 개일 수 있어 문서와 함께 센다."""
+NO_GOLD = "해당 없음"
+"""근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등)의 근거 표기. 근거를 찾았는지 따질 대상이 아니다."""
 
 PASSAGE_HEAD = re.compile(r"^\[S(\d+)\] \([^\n]*\)$", re.MULTILINE)
 """지문 머리줄 `[S1] (상공회의소법.pdf 6쪽)` (생성 모듈 format_passages · A 형식 프롬프트). 번호가 1부터 이어지는 줄만 지문의 시작으로 본다."""
@@ -49,9 +51,14 @@ def page_keys(gold: Sequence[GoldSource]) -> tuple[PageKey, ...]:
     return tuple(keys)
 
 
+def has_evidence(gold: Sequence[GoldSource]) -> bool:
+    """근거 쪽이 하나라도 있는가. 없으면 범위 밖 · 인젝션 같은 예외 문항이다."""
+    return bool(page_keys(gold))
+
+
 def gold_label(gold: Sequence[GoldSource]) -> str:
-    """판정 시트에 적는 근거 위치 (예: '상공회의소법.pdf 6쪽 · 시행령.pdf 2,3쪽')."""
-    return " · ".join(f"{g.doc} {','.join(map(str, g.pages))}쪽" for g in gold)
+    """판정 시트에 적는 근거 위치 (예: '상공회의소법.pdf 6쪽 · 시행령.pdf 2,3쪽'). 예외 문항은 NO_GOLD."""
+    return " · ".join(f"{g.doc} {','.join(map(str, g.pages))}쪽" for g in gold) if has_evidence(gold) else NO_GOLD
 
 
 @dataclass(frozen=True)
