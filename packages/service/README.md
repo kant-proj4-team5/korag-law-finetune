@@ -14,6 +14,7 @@
 - [x] `src/service/tracing.py` 의 `LangfuseTracer` 구현 (교안 LLMOps v4 방식, 검색 기록에서 parquet 출처는 뺌. #30)
 - [x] `src/service/qa.py`: trace 에 모델 버전·실제 입력·답변·처리 시간·오류가 남도록 보강 (#30)
 - [x] `src/service/__init__.py` 의 `create_tracer()`: `enabled=True` 면 `LangfuseTracer` (#30)
+- [x] `src/service/qa.py`: 응답 출처에 지문이 걸친 쪽 전부(`Source.pages` = `Passage.all_pages`)를 넣는다 (계약 #42)
 
 ## 확인
 ```powershell

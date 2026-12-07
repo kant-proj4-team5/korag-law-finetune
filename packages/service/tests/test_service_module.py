@@ -255,6 +255,36 @@ def test_query_answered_returns_response_with_trace_id(memory_tracer):
     assert body.latency_ms is not None
 
 
+def test_query_sources_have_all_pages_of_passage(memory_tracer):
+    """출처 pages 는 지문이 걸친 쪽 전부(Passage.all_pages). pages 를 안 채운 지문(지정 원문 · 예전 파일)은 [page]."""
+    from langchain_core.documents import Document
+    from langchain_core.retrievers import BaseRetriever
+
+    from common.types import Passage
+    from service import create_qa_service
+
+    passages = [Passage(chunk_id="c1", doc_id="d1", source="a.pdf", page=26, pages=[26, 27], text="두 쪽에 걸친 지문"),
+                Passage(chunk_id="c2", doc_id="d2", source="b.pdf", page=5, text="한 쪽 지문")]
+
+    class _Retriever(BaseRetriever):
+        def _get_relevant_documents(self, query, *, run_manager):
+            return [Document(page_content=p.text, metadata=p.model_dump(exclude={"text"})) for p in passages]
+
+    class _MultiPage:
+        def as_langchain(self, k):
+            return _Retriever()
+
+    _, generator = _fake_parts()
+    t, exporter = memory_tracer
+    r = _client(create_qa_service(_MultiPage(), generator, t, "mock", 3)).post("/query", json={"question": "질문"})
+    t.flush()
+
+    assert r.status_code == 200
+    assert [(s["page"], s["pages"]) for s in r.json()["sources"]] == [(26, [26, 27]), (5, [5])]
+    root = next(s for s in exporter.get_finished_spans() if s.name == "answer-question")
+    assert json.loads(root.attributes["langfuse.observation.metadata.sources"])[0]["pages"] == [26, 27]  # trace 에도 남는다
+
+
 def test_query_no_context_does_not_call_model(memory_tracer):
     from langchain_core.retrievers import BaseRetriever
 
