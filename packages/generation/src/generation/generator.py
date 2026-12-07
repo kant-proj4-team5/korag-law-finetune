@@ -20,17 +20,19 @@ class Generator:
     def __init__(self, token_counter: TokenCounter) -> None:
         self._count = token_counter
 
-    def build_messages(self, question: str, passages: list[Passage]) -> list[dict]:
+    def build_messages(self, question: str, passages: list[Passage], *, gold: bool = False) -> list[dict]:
         """generate() 가 실제로 보낼 입력과 같다 (한도에 맞춰 자른 뒤). SFT 학습 데이터도 이것으로 만든다.
+        gold=True 면 프롬프트 A(지정 원문 쪽), 기본은 B(검색 지문 · gold_chunks).
         지문이 없으면 자를 것이 없으므로 양식만 채운다 (평가 모듈이 근거 없음을 기록할 때 부른다)."""
         if not passages:
-            return build_messages(question, passages)
-        return assemble(question, passages, build_messages, self._count).messages
+            return build_messages(question, passages, gold=gold)
+        return assemble(question, passages, build_messages, self._count, gold=gold).messages
 
-    def generate(self, question: str, passages: list[Passage], version: str, *, callbacks: list | None = None) -> GenerationResult:
+    def generate(self, question: str, passages: list[Passage], version: str, *, gold: bool = False,
+                 callbacks: list | None = None) -> GenerationResult:
         if not passages:
             raise ValueError("passages 가 비어 있습니다. 근거 없이 모델을 호출하지 않습니다 (호출 측에서 no_context 처리)")
-        ctx = assemble(question, passages, build_messages, self._count)
+        ctx = assemble(question, passages, build_messages, self._count, gold=gold)
         started = time.perf_counter()
         if version == "mock":
             top = ctx.passages[0]

@@ -1,9 +1,9 @@
 """컨텍스트 조립 (담당: 생성): 지문을 순서대로, 입력 한도(common.constants.MAX_INPUT_TOKENS) 안에서 넣는다.
 
-지정 원문 (prompt.is_gold): 근거 쪽은 빼지 않는다. 넘치면 각 쪽에서 질문과 가장 많이 겹치는 '연속된 줄 구간'만 남기고
+지정 원문 (gold=True, 프롬프트 A): 근거 쪽은 빼지 않는다. 넘치면 각 쪽에서 질문과 가장 많이 겹치는 '연속된 줄 구간'만 남기고
   앞뒤를 TRUNCATION_MARK 로 표시한다. 여러 쪽이면 한도를 나눠 쓴다 (짧은 쪽은 통째로, 남는 몫을 긴 쪽에).
   구간은 질문만 보고 고른다 (참고 답변을 보면 평가 때 정답이 새므로 쓰지 않는다).
-검색 지문: 순위 순서대로 통째로 넣다가 다음 지문이 한도를 넘으면 그 지문부터 뒤는 모두 뺀다.
+검색 지문 · gold_chunks (gold=False, 프롬프트 B): 순서대로 통째로 넣다가 다음 지문이 한도를 넘으면 그 지문부터 뒤는 모두 뺀다.
   TODO(generation): 프롬프트 B 작업에서 마지막 지문 자르기 등을 정한다.
 어느 쪽이든 근거를 하나도 못 넣으면 InputTooLongError (근거 없이 모델을 부르지 않는다).
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Callable
 
 from common.constants import MAX_INPUT_TOKENS
@@ -19,7 +20,7 @@ from common.errors import InputTooLongError
 from common.tokens import TokenCounter, count_prompt_tokens
 from common.types import Passage
 
-from .prompt import TRUNCATION_MARK, is_gold
+from .prompt import TRUNCATION_MARK
 
 _FIT_ATTEMPTS = 6  # 줄 단위 토큰 합과 실제 입력 토큰 수가 조금 다를 수 있어 몇 번 줄여 맞춘다
 
@@ -34,12 +35,13 @@ class Assembled:
 
 
 def assemble(question: str, passages: list[Passage], build: Callable, count: TokenCounter,
-             limit: int = MAX_INPUT_TOKENS) -> Assembled:
+             limit: int = MAX_INPUT_TOKENS, *, gold: bool = False) -> Assembled:
+    """build(question, passages, gold=...) 로 메시지를 만든다. gold 가 프롬프트와 길이 맞추기 방식을 함께 정한다."""
     if not passages:
         raise ValueError("passages 가 비어 있습니다")
-    if is_gold(passages):
-        return _fit_gold(question, passages, build, count, limit)
-    return _fit_search(question, passages, build, count, limit)
+    if gold:
+        return _fit_gold(question, passages, partial(build, gold=True), count, limit)
+    return _fit_search(question, passages, partial(build, gold=False), count, limit)
 
 
 def _fit_search(question, passages, build, count, limit) -> Assembled:

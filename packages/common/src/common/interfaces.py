@@ -51,12 +51,16 @@ class Retriever(Protocol):
 class Generator(Protocol):
     """생성 모듈. 진입점: generation.create_generator(token_counter)"""
 
-    def build_messages(self, question: str, passages: list[Passage]) -> list[dict]:
-        """모델 입력 [system, user]. SFT 학습 데이터도 이 함수로 만든다 (학습·추론 같은 형식)."""
+    def build_messages(self, question: str, passages: list[Passage], *, gold: bool = False) -> list[dict]:
+        """모델 입력 [system, user]. SFT 학습 데이터도 이 함수로 만든다 (학습·추론 같은 형식).
+        gold=True 면 프롬프트 A(지정 원문 쪽: DataProvider.gold_passages), 기본 False 는 B(검색 지문 · SFT gold_chunks).
+        A/B 는 이 인자로만 고르고 지문의 score·rank 로 추측하지 않는다."""
 
-    def generate(self, question: str, passages: list[Passage], version: str, *, callbacks: list | None = None) -> GenerationResult:
+    def generate(self, question: str, passages: list[Passage], version: str, *, gold: bool = False,
+                 callbacks: list | None = None) -> GenerationResult:
         """지문 순서를 바꾸지 않는다(빼거나 자를 수는 있음: dropped_passages·truncated_passages 에 기록).
-        입력 ≤ constants.MAX_INPUT_TOKENS. 같은 version 이면 같은 생성 설정. 빈 passages 는 ValueError, 근거를 하나도 못 넣으면 InputTooLongError."""
+        입력 ≤ constants.MAX_INPUT_TOKENS. 같은 version 이면 같은 생성 설정. 빈 passages 는 ValueError, 근거를 하나도 못 넣으면 InputTooLongError.
+        gold 는 build_messages 와 같고 자르기도 따른다 (A = 쪽 안에서 질문과 가까운 줄 구간만 남김, B = 넘치면 뒤 지문부터 뺌)."""
 
     def warmup(self, version: str) -> None:
         """잠든 Endpoint 를 깨운다 (mock 은 아무것도 하지 않음)."""
