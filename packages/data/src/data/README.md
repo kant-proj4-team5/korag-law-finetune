@@ -6,7 +6,7 @@
 
 ## 분할 (train / dev / val)
 
-- **val**: 제공받은 val 그대로. 학습·개발에 쓰지 않고 마지막 시험(final)으로만 쓴다.
+- **val**: 제공받은 val 그대로. 학습·개발에 쓰지 않고 마지막 시험(final == val)으로만 쓴다.
 - **train / dev**: 제공받은 train 을 **문서 단위**로 나눈 것. 골든데이터셋(train)에 문항이 있는 문서를 문서 id 해시 순으로 5개마다 1개씩 dev 로 뗀다.
   한 문서가 train 문항의 20% 이상이면(사례집) dev 에 넣지 않는다. 같은 입력이면 항상 같은 결과다.
 - 규칙(`DEV_EVERY`, `DEV_BIG_SHARE`, `dev_docs()`)은 `convert_sources_pdfs.py` 안에 있다. `korag.py` 는 규칙을 쓰지 않고 이미 나뉜 `raw\qa\{train,dev,val}` 를 읽는다. 바꾸면 dev 목록이 달라지므로 학습 전에만 바꾼다.
@@ -201,13 +201,13 @@ qa 는 PDF 폴더를 확인하므로 **PDF 가 없으면 `--pdf`(또는 `--all`)
 | 요약 `train_base_excluded` | 뺀 문항 수 | 0 |
 
 - 기본 파일은 이름이 정확히 `law_golden_dataset_train.jsonl` 인 파일이다. 이름 뒤에 붙인 파일(`_hard` 등)은 모두 학습 문항으로 읽는다.
-- 뺀 문항의 문서도 문서 단위 분할 검사(`validate_split`)에는 센다. dev/final 은 영향이 없다.
+- 뺀 문항의 문서도 문서 단위 분할 검사(`validate_split`)에는 센다. dev/final(==val) 은 영향이 없다.
 - 학습 문항이 약 171개로 줄어드는 만큼, 기본 train 을 `prompt.py` 형식으로 다시 써서 더하는 것은 팀 결정 사항이다.
 
 ### 예외 문항
 
 - `question_type` 이 `예외:` 로 시작하는 문항은 근거 문서가 없어도 된다 (`sources: []`: 범위 밖 · 인젝션 · 거절 등). 그 밖의 문항은 `sources` 가 비면 버린다.
-- 계약(`QAItem`)은 빈 `sources` 를 **train 에만** 허용한다. dev_hard 16개 · val_hard 14개 예외 문항은 dev/final 허용 여부가 팀 결정 대기라서, 지금은 `dropped_items.jsonl` 에 이유를 남기고 건너뛴다 (원본 파일은 그대로 둔다).
+- 계약(`QAItem`)은 빈 `sources` 를 train · dev · final(==val) 모두 허용한다 (팀 결정 2026-12-07, `types.py` 수정 반영 후). dev_hard 16개 · val_hard 14개 예외 문항도 그대로 읽는다.
 
 ### OCR 파일 위치
 
