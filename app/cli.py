@@ -111,7 +111,7 @@ def build_sft_data(dp: DataProvider, gen: Generator, count) -> dict:
                       "chosen": p.chosen, "rejected": p.rejected, "reason": p.reason})
     dev = dp.load_eval_items("dev")[0]
     comparison = {"qid": dev.qid, "question": dev.question, "reference_answer": dev.answer,
-                  "messages": gen.build_messages(dev.question, dp.gold_passages(dev)),
+                  "messages": gen.build_messages(dev.question, dp.gold_passages(dev), gold=True),
                   "data_provider": type(dp).__name__, "eval_items_sha256": eval_items_hash(dp)}
     out = artifacts_dir("finetune")
     write_jsonl(out / "sft_train.jsonl", rows)
