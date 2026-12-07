@@ -9,7 +9,8 @@
 - 토큰화: 어절 + 한글 2글자 조각. '가동률'과 '가동률은'이 같은 조각으로 검색된다.
 
 리랭커 (선택, rerank.py)
-- 리랭커를 주면 BM25 점수 상위 CANDIDATES 개(k 가 크면 2k개)를 리랭커 점수 내림차순으로 다시 정렬한다(같은 점수는 BM25 순서).
+- 리랭커를 주면 BM25 점수 상위 RERANK_CANDIDATES 개(k 가 크면 2k개)를 리랭커 점수 내림차순으로 다시 정렬한다(같은 점수는 BM25 순서).
+  (2026-12-07 20 → 30. 골든 dev 202 · train_hard 2,711 에서 근거 청크 recall 이 올랐고, 리랭커 시간은 질문당 약 27% 는다.)
   지문 점수는 리랭커 점수다. 아래 조립 규칙은 그대로다. BM25 점수가 0 인 청크는 후보에 넣지 않는다.
 - 근거 없음: 리랭커 점수가 RERANK_MIN_SCORE(-4) 보다 낮은 후보는 버린다. 남는 후보가 없으면 빈 리스트를 돌려준다
   (서비스는 모델을 부르지 않고 no_context 로 답한다). 리랭커를 끈 BM25 단독에는 이 기준이 없다.
@@ -23,7 +24,8 @@
 지문 조립 (생성 파트는 지문 순서를 바꾸지 않으므로 묶음과 순서는 여기서 끝낸다)
 - 점수 상위 CANDIDATES 개를 후보로 순위대로 본다. 같은 group(같은 조 · 같은 사례)의 후보 조각은 첫 조각 자리에서
   원문 순서로 한 지문에 합친다. 떨어진 곳에는 '(중략)' 을 넣고, 한 조각만 비면 그 조각을 채운다.
-- 같은 조의 항이 상위 EXPAND_WINDOW 개 안에 2개 이상이고 조 전체가 ARTICLE_LIMIT 토큰 이하이면 조 전체를 넣는다.
+- 같은 조의 항이 상위 EXPAND_WINDOW 개 안에 2개 이상(리랭커를 켜면 1개 이상)이고 조 전체가 ARTICLE_LIMIT 토큰 이하이면
+  조 전체를 넣는다. 리랭커만 1개로 낮춘 것은 2026-12-07 골든 dev · train_hard 로 잰 결과이고, BM25 단독 · RRF 는 재지 않아 그대로다.
 - 사례집 조각이 들어오면 그 사례의 회답을 함께 넣는다 (원문 순서라 회답이 앞에 온다).
 - 지문 예산 가드: 지문 합계가 PASSAGE_BUDGET 토큰을 넘게 되는 지문은 건너뛰고 다음 지문을 넣는다 (순서는 그대로).
   합친 지문이 넘으면 가장 점수 높은 조각만으로 다시 넣어 본다. 지문 하나의 토큰은 청크 파일의 n_tokens(Qwen3-14B
@@ -60,10 +62,13 @@ PAGE_CHUNK_CHARS = 500
 CHUNK_FILES = ("chunks_train.jsonl", "chunks_val.jsonl", "ocr_chunks_train.jsonl", "ocr_chunks_val.jsonl")
 ORDER = re.compile(r"#(\d+)$")  # 문서 안 순번 (chunking.py 의 chunk_id '문서ID#0012'). OCR 청크에는 없다
 
-CANDIDATES = 20  # 지문을 고르는 후보 수
+CANDIDATES = 20  # 지문을 고르는 후보 수 (BM25 단독 · RRF)
+RERANK_CANDIDATES = 30  # 리랭커를 켤 때 BM25 후보 수 (2026-12-07 20 에서 올림)
 RRF_K = 60  # RRF 상수 (보통 쓰는 값). 순위가 낮아질수록 몫이 줄어드는 정도
 RRF_WEIGHTS = (1.0, 1.0)  # 리랭커를 끌 때 (BM25 비율, 벡터 비율). 2026-12-03 우선 1:1, 비율은 나중에 조절한다
-EXPAND_WINDOW = 10  # 같은 조의 항이 이 안에 2개 이상이면 조 전체로 넓힌다
+EXPAND_WINDOW = 10  # 같은 조의 항이 이 안에 EXPAND_MIN_HITS 개 이상이면 조 전체로 넓힌다
+EXPAND_MIN_HITS = 2  # BM25 단독 · RRF
+RERANK_EXPAND_MIN_HITS = 1  # 리랭커를 켤 때 (2026-12-07 2 에서 낮춤)
 ARTICLE_LIMIT = 700  # 조 전체로 넓히는 최대 토큰
 PASSAGE_BUDGET = 1600  # 지문 합계 예산 (지문 머리말 포함. 지시문 · 질문 · 템플릿을 더해 MAX_INPUT_TOKENS 안에 들도록. 2026-12-07 입력 한도 2,560 에 맞춰 1,200 에서 올림)
 GAP = "(중략)"
@@ -296,7 +301,7 @@ class BM25Retriever:
         bm25_ranked = sorted(
             (i for i, score in enumerate(scores) if score > 0),
             key=lambda i: (-scores[i], self._chunks[i].passage.chunk_id),
-        )[:max(CANDIDATES, 2 * k)]
+        )[:max(RERANK_CANDIDATES if self._reranker is not None else CANDIDATES, 2 * k)]
         vector_ranked = self._vector_ranking(query) if self._vector is not None else []
         if not bm25_ranked and not vector_ranked:
             return []  # 근거가 없으면 빈 리스트 (리랭커를 부르지 않는다)
@@ -381,7 +386,8 @@ class BM25Retriever:
         top_hits = [c for c, _ in candidates[:EXPAND_WINDOW] if c.group == chunk.group]
 
         priority: list[Chunk] = list(hits)
-        if chunk.kind == "hang" and len(top_hits) >= 2:
+        min_hits = RERANK_EXPAND_MIN_HITS if self._reranker is not None else EXPAND_MIN_HITS
+        if chunk.kind == "hang" and len(top_hits) >= min_hits:
             whole = self._tokens(members, gaps=0)
             if whole is not None and whole <= ARTICLE_LIMIT:
                 priority = members  # 조 전체
