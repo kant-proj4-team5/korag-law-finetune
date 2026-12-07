@@ -101,7 +101,7 @@ def test_budget_guard_skips_passage_that_overflows():
     rows = [law_row(1, "①", "보증금 반환 보증금 반환", n_tokens=700, doc="d_a"),
             law_row(1, "①", "보증금 반환", n_tokens=600, doc="d_b"),
             law_row(1, "①", "보증금", n_tokens=300, doc="d_c")]
-    res = build(rows, merge=False).retrieve("보증금 반환", 3)
+    res = build(rows, merge=False, budget=1200).retrieve("보증금 반환", 3)
     assert [p.doc_id for p in res] == ["d_a", "d_c"] and [p.rank for p in res] == [1, 2]
     assert [p.doc_id for p in build(rows, merge=False, budget=None).retrieve("보증금 반환", 3)] == ["d_a", "d_b", "d_c"]
 
@@ -109,7 +109,7 @@ def test_budget_guard_skips_passage_that_overflows():
 def test_budget_guard_counts_prompt_header_per_passage():
     rows = [law_row(1, "①", "보증금 반환", n_tokens=290, doc=f"d_{name}") for name in "abcd"]
     # 본문만 세면 4 × 290 = 1,160 이라 다 들어가지만, 지문마다 머리말 몫(12 + 파일명 '가상법.pdf' 7자)을 더하면 넷째가 1,200을 넘는다
-    assert [p.doc_id for p in build(rows).retrieve("보증금 반환", 4)] == ["d_a", "d_b", "d_c"]
+    assert [p.doc_id for p in build(rows, budget=1200).retrieve("보증금 반환", 4)] == ["d_a", "d_b", "d_c"]
 
 
 def test_from_corpus_uses_chunk_files_only_for_corpus_documents(tmp_path):

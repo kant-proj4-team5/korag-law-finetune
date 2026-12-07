@@ -15,7 +15,7 @@ from .vector import QdrantVectorIndex
 
 log = logging.getLogger(__name__)
 
-DEFAULT_TOP_K = 3  # 지문 예산 가드(1,200토큰)와 함께 쓴다. 근거는 이 패키지 CLAUDE.md '검색 · 지문 조립'
+DEFAULT_TOP_K = 3  # 지문 예산 가드(1,600토큰)와 함께 쓴다. 근거는 이 패키지 CLAUDE.md '검색 · 지문 조립'
 
 # .env 옵션 (true / false, 비우면 false)
 VECTOR_ENV = "RETRIEVAL_VECTOR"  # true: BM25 + 벡터(Qdrant) 후보 / false: BM25 후보만 (CI · 목업은 false)
