@@ -4,14 +4,14 @@
 완성되면 data/__init__.py 의 create_data_provider() 가 KoRAGDataProvider() 를 돌려주게 바꾼다.
 
 만들어 둔 것 (1단계) — convert_sources_pdfs.py (같은 폴더, 사용법은 README.md)
-- 허깅페이스 parquet 받기(없을 때) → PDF 꺼내기 → 골든데이터셋 jsonl → 문서 목록(law_doc_manifest.jsonl)
-- 원본 parquet · PDF · 골든데이터셋: packages/data/raw/{pdf,qa}/ , 결과 · 문서 목록: artifacts/processed/
+- 허깅페이스 parquet 받기(없을 때) → PDF 꺼내기 → 문서 목록(law_doc_manifest.jsonl). 골든데이터셋 jsonl 은 만들지 않는다
+- 원본 parquet · PDF: packages/data/raw/{pdf,qa}/ , 골든데이터셋 jsonl: artifacts/golden_dataset/qa/ (git 에 올리지 않음), 결과 · 문서 목록: artifacts/processed/
 - 문서 목록(law_doc_manifest.jsonl) 한 줄에 metadata 가 있다: parquet(출처 파일·행 번호) + pdf(producer·creator·생성/수정일, ISO 8601, 없으면 null)
 - 골든데이터셋 한 줄에는 근거가 sources 로만 있다: [{doc_id, doc, pages}] (문서 여러 개·쪽 여러 개 가능). source·pages 키는 없다
 - 학습 입력 청크는 contexts 로 있다: [{doc_id, doc, pages, chunk_id, chunk_text, evidence: [{article, text}]}] → QAItem.gold_chunks
   (평가 모듈의 contexts = 검색 지문과 헷갈리지 않게 계약 이름은 gold_chunks). 평가 1단계 입력(gold_passages)은 contexts 를 쓰지 않는다
 - question_type 이 '예외:' 로 시작하는 문항(범위 밖 · 인젝션 등)만 sources 가 빈 목록이어도 된다
-- 2단계 (이 파일): prepare() 가 raw/qa/{train,dev,val}/law_golden_dataset_*.jsonl 을 읽어서 (이름 뒤에 _xxx 를 붙인 추가 파일도 읽는다) PDF 본문 추출(최소 정리) → 문서 단위 분할(train / dev / final) → artifacts/processed/ 에 코퍼스 · 문항 저장
+- 2단계 (이 파일): prepare() 가 artifacts/golden_dataset/qa/{train,dev,val}/law_golden_dataset_*.jsonl 을 읽어서 (이름 뒤에 _xxx 를 붙인 추가 파일도 읽는다) PDF 본문 추출(최소 정리) → 문서 단위 분할(train / dev / final) → artifacts/processed/ 에 코퍼스 · 문항 저장
 - 아직 없는 것: 본격 정제(머리글 · 줄바꿈 등), 답의 근거가 본문에 있는지 필터, 문서당 상한, 입력 토큰 길이 점검
 
 튜터 데이터 가이드에서 확인할 점 (KoRAG 법률·행정)
@@ -40,10 +40,10 @@ from common.types import Page, Passage, PreferencePair, QAItem, Split, Stage
 DATA_DIR = Path(__file__).resolve().parents[2]  # packages/data
 ROOT_DIR = DATA_DIR.parents[1]  # 프로젝트 루트 (매니페스트의 pdf_path 기준)
 PREFERENCE_PAIRS_PATH = DATA_DIR / "preference_pairs.jsonl"  # packages/data/preference_pairs.jsonl
-RAW_DIR = DATA_DIR / "raw"  # raw/pdf/{train,dev,val}/*.pdf , raw/qa/{train,dev,val}/law_golden_dataset_*.jsonl
+RAW_DIR = DATA_DIR / "raw"  # raw/pdf/{train,dev,val}/*.pdf (골든 jsonl 은 artifacts/golden_dataset/qa/{train,dev,val}/ 에 둔다)
 
 # 분할 (문서 단위) 은 convert_sources_pdfs.py 가 한다 (규칙은 convert_sources_pdfs.py 의 dev_docs):
-#   raw/qa/train → train, raw/qa/dev → dev (원본 train 에서 뗀 문서), raw/qa/val → final (제공받은 val, 마지막 시험용)
+#   golden_dataset/qa/train → train, qa/dev → dev (원본 train 에서 뗀 문서), qa/val → final (제공받은 val, 마지막 시험용)
 _QA_FILES = {"train": ("train", "train"), "dev": ("dev", "dev"), "final": ("val", "val")}  # split: (폴더, 파일명 뒤)
 _MANIFEST = "law_doc_manifest.jsonl"
 _FILES = {"corpus": "corpus.jsonl", "train": "items_train.jsonl", "dev": "items_dev.jsonl",
@@ -135,16 +135,17 @@ class KoRAGDataProvider:
             n_pages[p.doc_id] = max(n_pages.get(p.doc_id, 0), p.page)
 
         # 2) 문항: 골든데이터셋 → QAItem (근거 쪽이 없거나 비어 있으면 버리고 이유를 남긴다)
-        #    raw/qa/{train,dev,val}/ 안의 law_golden_dataset_<분할>*.jsonl 을 모두 읽는다 (나중에 _xxx 를 붙여 추가한 파일 포함)
+        #    artifacts/golden_dataset/qa/{train,dev,val}/ 안의 law_golden_dataset_<분할>*.jsonl 을 모두 읽는다 (나중에 _xxx 를 붙여 추가한 파일 포함)
         items: dict[str, list[QAItem]] = {"train": [], "dev": [], "final": []}
         dropped: list[dict] = []
         base_train: list[QAItem] = []  # 학습 문항에서 뺀 기본 train 문항 (TRAIN_INCLUDE_BASE 가 False 일 때)
         exclude_base = not TRAIN_INCLUDE_BASE
         for split, (folder, tail) in _QA_FILES.items():
-            files = sorted((RAW_DIR / "qa" / folder).glob(f"law_golden_dataset_{tail}*.jsonl"))
+            qa_dir = artifacts_dir("golden_dataset", "qa") / folder
+            files = sorted(qa_dir.glob(f"law_golden_dataset_{tail}*.jsonl"))
             if not files:
-                raise DataValidationError(f"{RAW_DIR / 'qa' / folder} 에 law_golden_dataset_{tail}*.jsonl 이 없습니다. "
-                                          "convert_sources_pdfs.py --all 을 먼저 실행하세요 (train/dev/val 로 나눠 저장함)")
+                raise DataValidationError(f"{qa_dir} 에 law_golden_dataset_{tail}*.jsonl 이 없습니다. "
+                                          "골든데이터셋 jsonl 은 git 에 없습니다. 공유받은 파일을 artifacts/golden_dataset/qa/{train,dev,val}/ 에 넣으세요")
             for path in files:
                 for row in _read(path, allow_empty=(split == "dev")):
                     sources, reason = [], None

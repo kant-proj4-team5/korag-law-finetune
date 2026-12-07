@@ -1,16 +1,14 @@
 # convert_sources_pdfs.py
 # 실행할 때 옵션으로 작업을 고른다. (옵션 없이 실행하면 사용법만 보여 주고 끝난다)
 #
-#   --all   전부 다시 만든다.  sources(PDF 저장 + 결과 json + 문서 목록) → qa(골든데이터셋 + PDF 확인) 순서.
-#           PDF 와 골든데이터셋은 이미 있어도 덮어쓴다.
-#   --qa    골든데이터셋만. 새로 만든 내용이 기존 jsonl 과 같으면 그대로 두고, 다르면 기존 파일을 지우고 새로 만든다.
-#           결과 json(law_qa_pdf_check.json)은 기존 파일에 _날짜를 붙여 보관하고 새로 만든다.
+#   ※ 골든데이터셋 jsonl 은 이 스크립트가 만들지 않는다. artifacts\golden_dataset\qa\ 의 공유받은 파일이 기준이다 (git 에 없음).
+#   --all   PDF 를 전부 다시 만든다. 결과 json 과 문서 목록도 만든다. 이미 있는 PDF 도 덮어쓴다.
 #   --pdf   PDF 만. PDF 104개의 파일명만 확인해서 없으면 만들고 있으면 넘어간다(내용은 비교하지 않는다).
 #           결과 json(sources_law_pdfs.json)과 문서 목록(law_doc_manifest.jsonl)은 만든다.
 #
 # 폴더 (모두 <프로젝트 루트> 기준. 경로는 현재 폴더가 아니라 이 파일의 위치로 정해진다)
 #   packages\data\raw\pdf\   sources parquet 2개 + 꺼낸 PDF (train\, dev\, val\)  ※ dev 는 원본 train 에서 뗀 문서, val 은 마지막 시험용
-#   packages\data\raw\qa\    qa parquet 2개 + 골든데이터셋 jsonl (train\, dev\, val\)
+#   packages\data\raw\qa\    qa parquet 2개 (dev 로 뗄 문서를 정하는 데만 쓴다)
 #   artifacts\processed\     결과 json 과 문서 목록(law_doc_manifest.jsonl)
 #                            (환경변수 ARTIFACTS_DIR 가 있으면 <ARTIFACTS_DIR>\processed 에 만든다)
 #
@@ -21,24 +19,7 @@
 #   - 받는 주소는 HF_REVISION(기본 main)으로 정한다. 같은 결과가 필요하면 커밋 해시로 고정한다.
 #   - 받지 못하면 직접 받을 주소와 놓을 위치를 알려 주고 멈춘다.
 #
-# --qa → 골든데이터셋(qa) jsonl 변환 및 PDF 확인
-#   - raw\qa 의 parquet 에서 law 문항만 꺼내
-#       packages\data\raw\qa\train\law_golden_dataset_train.jsonl
-#       packages\data\raw\qa\val\law_golden_dataset_val.jsonl     로 저장한다. (문항 한 개당 한 줄)
-#       (이건 데이터 본체라 jsonl 이다. 날짜 없는 고정 이름이다.
-#        --qa 는 내용이 같으면 그대로 두고 다르면 지우고 새로 만든다. --all 은 항상 새로 만든다)
-#       항목: id, split, category, source, pages, sources, question, question_type, noised_questions, answer
-#       · source, pages : 기존 그대로(문서 1개). 공통 계약(QAItem)과 기존 코드용.
-#       · sources       : [{doc_id, doc, pages}, ...] 문서가 여러 개, 문서마다 쪽이 여러 개일 수 있는 형식.
-#                         지금 데이터는 전부 문서 1개라 원소가 1개다. (키 설명은 README 의 '키 설명')
-#   - qa 의 source(PDF 파일명)가 같은 분할의 PDF 폴더에 있는지 확인한다.
-#       train 문항의 source 는 raw\pdf\train, dev 문항은 raw\pdf\dev, val 문항은 raw\pdf\val 에 있어야 확인완료다. (분할 규칙: 이 파일의 dev_docs)
-#       다른 분할 폴더에만 있으면 "분할 불일치"로 따로 알려 준다. (없는 파일과 구분한다)
-#       같은 이름의 PDF 가 train, val 양쪽 폴더에 있는 경우도 알려 준다.
-#       화면 맨 위에 "문항 N개 중 M개 확인완료 / 파일 A개 중 B개 확인완료" 를 보여 주고,
-#       artifacts\processed\law_qa_pdf_check.json 에 source 별 결과를 저장한다. (맨 위 summary)
-#
-# --pdf / --all 의 sources 부분 → PDF 변환 및 결과 json 생성
+# --pdf / --all → PDF 변환 및 결과 json 생성
 #   - raw\pdf 의 parquet 에서 law PDF 를 꺼내
 #       packages\data\raw\pdf\{train,dev,val}\<원래 파일명>.pdf  로 저장한다. (이미 train 폴더에 있던 dev 문서는 dev 폴더로 옮긴다)
 #       (qa 의 source 와 같은 이름. doc_id 는 파일명이 아니라 json 안의 키로만 쓴다)
@@ -70,7 +51,6 @@
 #
 # 실행:  프로젝트 루트(pyproject.toml 이 있는 폴더)에서
 #          uv run python packages\data\src\data\convert_sources_pdfs.py --all
-#          uv run python packages\data\src\data\convert_sources_pdfs.py --qa
 #          uv run python packages\data\src\data\convert_sources_pdfs.py --pdf
 #        다른 폴더에서 돌려도 같다. 프로젝트 루트는 이 파일의 위치에서 위로 올라가며
 #        packages\data 가 있는 폴더를 찾아 정한다. (packages 아래 어디로 옮겨도 그대로 동작한다)
@@ -95,7 +75,7 @@ except Exception:
 #   이 파일 : <프로젝트 루트>\packages\data\src\data\convert_sources_pdfs.py
 #   ROOT    : 이 파일에서 위로 올라가며 packages\data 가 있는 첫 폴더 (= 프로젝트 루트)
 #   SRC     : <ROOT>\packages\data\raw\pdf   sources parquet 과 PDF(train, val)
-#   QA_SRC  : <ROOT>\packages\data\raw\qa    qa parquet 과 골든데이터셋 jsonl(train, val)
+#   QA_SRC  : <ROOT>\packages\data\raw\qa    qa parquet (dev 문서를 정하는 데만 쓴다)
 #   OUT     : <ROOT>\artifacts\processed     결과 json 과 문서 목록. 환경변수 ARTIFACTS_DIR 가 있으면 <ARTIFACTS_DIR>\processed
 def _find_root():
     for p in Path(__file__).resolve().parents:
@@ -109,7 +89,6 @@ RAW = ROOT / "packages" / "data" / "raw"
 SRC = RAW / "pdf"
 QA_SRC = RAW / "qa"
 PDF_DIR = SRC              # PDF 저장: raw\pdf\train, raw\pdf\val
-QA_OUT = QA_SRC            # 골든데이터셋 저장: raw\qa\train, raw\qa\val
 ARTIFACTS = Path(os.environ["ARTIFACTS_DIR"]).resolve() if os.environ.get("ARTIFACTS_DIR") else ROOT / "artifacts"
 OUT = ARTIFACTS / "processed"
 MANIFEST = OUT / "law_doc_manifest.jsonl"
@@ -376,149 +355,8 @@ def save_versioned(f_json, obj_json, f_jsonl=None, recs_jsonl=None):
     return archived
 
 
-# ======================= 1. qa =======================
-def write_if_changed(path, records, force=False):
-    """골든데이터셋 jsonl 저장. 돌려주는 값: '새로 만듦' / '바뀜(기존 삭제 후 새로 만듦)' / '같음(그대로)' / '덮어씀'.
-    force=False 이면 새 내용과 기존 파일을 비교해서 같으면 아무것도 하지 않는다."""
-    text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
-    if not path.exists():
-        write_jsonl(path, records)
-        return "새로 만듦"
-    if not force and path.read_bytes() == text.encode("utf-8"):
-        return "같음(그대로 둠)"
-    path.unlink()                          # 기존 파일을 지우고 새로 만든다
-    write_jsonl(path, records)
-    return "덮어씀" if force else "바뀜(기존 삭제 후 새로 만듦)"
-
-
-def convert_qa(force=False):
-    if not ensure_parquet("qa"):
-        return 1
-    files = sorted(QA_SRC.glob("*.parquet"))
-    if not files:
-        print(f"parquet 파일이 없습니다: {QA_SRC}")
-        return 1
-
-    # 1) 읽기 (law 만) + 한 줄씩 정리
-    per = collections.defaultdict(list)
-    for p in files:
-        sp = split_of(p.name)
-        df = read_law(p)
-        print(f"읽는 중: {p.name} ({sp}) {CATEGORY} {len(df)}개")
-        for r in df.to_dict("records"):
-            q = r["question"]
-            name = norm(r["source"])
-            pages = [int(x) for x in r["pages"]]
-            per[sp].append({
-                "id": str(r["id"]),
-                "split": sp,
-                "category": r["category"],
-                "sources": [{"doc_id": make_doc_id(name), "doc": name, "pages": pages}],   # 근거 문서 목록 (문서·쪽 여러 개 가능)
-                "question": q["content"],
-                "question_type": q["type"],
-                "noised_questions": [str(x) for x in q["noised_questions"]],
-                "answer": r["answer"],
-            })
-    dev_ids = dev_docs([r["sources"][0]["doc_id"] for r in per["train"]])     # train 문서 중 dev 로 뗄 문서 (문항의 첫 근거 문서 기준)
-    for r in [r for r in per["train"] if r["sources"][0]["doc_id"] in dev_ids]:
-        r["split"] = "dev"
-        per["dev"].append(r)
-    per["train"] = [r for r in per["train"] if r["split"] == "train"]
-    allrows = [r for sp in per for r in per[sp]]
-    if not allrows:
-        print(f"{CATEGORY} 문항이 없습니다.")
-        return 1
-
-    # 2) jsonl 저장 (qa_processed\train, qa_processed\val) — 데이터 본체라 jsonl 유지
-    stamp = datetime.now().strftime("%Y%m%d%H%M")
-    qa_files = []
-    for sp, recs in per.items():
-        f = QA_OUT / sp / f"law_golden_dataset_{sp}.jsonl"
-        qa_files.append((sp, len(recs), f, write_if_changed(f, recs, force)))
-
-    # 3) 같은 분할의 PDF 폴더에 source 파일이 있는지 확인 (train 문항 → raw\pdf\train, val 문항 → raw\pdf\val)
-    index = {sp: {} for sp in SPLITS}
-    for sp in SPLITS:
-        d = PDF_DIR / sp
-        if d.exists():
-            for pdf in d.glob("*.pdf"):
-                index[sp].setdefault(name_key(pdf.name), rel(pdf))
-    in_both = sorted({Path(index[a][k]).name for a in SPLITS for b in SPLITS if a < b for k in index[a] if k in index[b]})
-    by_src = collections.OrderedDict()
-    for r in sorted(allrows, key=lambda x: x["sources"][0]["doc"]):
-        for sc in r["sources"]:                                   # 문항이 가리키는 모든 문서
-            s = by_src.setdefault(sc["doc"], {"source": sc["doc"], **{f"qa_{sp}_rows": 0 for sp in SPLITS}})
-            s[f"qa_{r['split']}_rows"] += 1
-    checks = []
-    for s in by_src.values():
-        key = name_key(s["source"])
-        want = [sp for sp in SPLITS if s[f"qa_{sp}_rows"]]     # 이 source 의 문항이 속한 분할
-        hit = {sp: index[sp].get(key) for sp in SPLITS}         # 분할별 폴더에서 찾은 경로
-        ok = all(hit[sp] for sp in want)
-        rec = {**s, "pdf_found": ok, "pdf_path": hit[want[0]] if ok else None}
-        if not ok:
-            other = [p for p in hit.values() if p]
-            if other:                                                      # 파일은 있는데 qa 분할과 다른 폴더에 있다
-                rec["split_mismatch"] = True
-                rec["pdf_path_found"] = other[0]
-        checks.append(rec)
-
-    rows_total = len(allrows)
-    ok_src = {c["source"] for c in checks if c["pdf_found"]}
-    rows_ok = sum(1 for r in allrows if all(sc["doc"] in ok_src for sc in r["sources"]))
-    summary = {
-        "rows_total": rows_total, "rows_ok": rows_ok,
-        "files_total": len(checks), "files_ok": len(ok_src),
-        "missing_files": [c["source"] for c in checks if not c["pdf_found"] and not c.get("split_mismatch")],
-        "split_mismatch_files": [c["source"] for c in checks if c.get("split_mismatch")],
-        "pdf_in_both_folders": in_both,
-        "checked_at": stamp,
-    }
-    f_jsonl = OUT / "law_qa_pdf_check.jsonl"
-    f_json = OUT / "law_qa_pdf_check.json"
-    archived = save_versioned(f_json, {"summary": summary, "files": checks}, f_jsonl, checks)
-
-    # 4) 화면 출력 (확인 결과가 맨 위)
-    print("\n" + "=" * 60)
-    print(f"PDF 확인: 문항 {rows_total}개 중 {rows_ok}개 확인완료"
-          f" / 파일 {len(checks)}개 중 {len(ok_src)}개 확인완료")
-    print("=" * 60)
-    print("확인 기준: " + " , ".join(f"{sp} 문항 → {rel(PDF_DIR / sp)}" for sp in SPLITS))
-    if not any(index.values()):
-        print(f"※ {rel(PDF_DIR)} 아래 train, dev, val 폴더에서 PDF 를 하나도 찾지 못했습니다. --pdf (또는 --all) 로 먼저 PDF 를 저장하세요.")
-    else:
-        miss = summary["missing_files"]
-        if miss:
-            print(f"없는 PDF {len(miss)}개:")
-            for n in miss[:30]:
-                print("  -", n)
-            if len(miss) > 30:
-                print(f"  ... 외 {len(miss) - 30}개 (json 파일에 전체 목록)")
-        mism = [c for c in checks if c.get("split_mismatch")]
-        if mism:
-            print(f"분할 불일치 {len(mism)}개 (qa 분할과 다른 폴더에 PDF 가 있음):")
-            for c in mism[:30]:
-                print(f"  - {c['source']}  (qa: train {c['qa_train_rows']} / dev {c['qa_dev_rows']} / val {c['qa_val_rows']}문항, PDF 위치: {c['pdf_path_found']})")
-            if len(mism) > 30:
-                print(f"  ... 외 {len(mism) - 30}개 (json 파일에 전체 목록)")
-        if in_both:
-            print(f"※ 같은 이름의 PDF 가 train·dev·val 폴더 중 두 곳 이상에 있음 {len(in_both)}개:")
-            for n in in_both[:30]:
-                print("  -", n)
-        if not (miss or mism or in_both):
-            print("문제 없음: 모든 source 의 PDF 가 같은 분할 폴더에 있습니다.")
-    print("\nqa 변환:")
-    for sp, n, f, how in qa_files:
-        print(f"  {sp}: {n}문항 → {f}  [{how}]")
-    print(f"\nPDF 확인 결과 json  : {f_json}  (맨 위 summary)")
-    if WRITE_RESULT_JSONL:
-        print(f"PDF 확인 결과 jsonl : {f_jsonl}")
-    for a in archived:
-        print(f"  (기존 파일 보관: {a.name})")
-    return 0
-
-
-# ======================= 2. sources =======================
+# ======================= sources (parquet → PDF) =======================
+# 골든데이터셋 jsonl 을 만드는 기능은 없다. 골든데이터셋 기준 파일은 artifacts\golden_dataset\qa\ (git 에 없음).
 def inspect(name, data):
     """PDF 한 개를 열어서 쪽수·첨부·'%PDF-' 개수·사안 수를 세고, 표지의 법령 구분을 읽는다."""
     info = {"total_pages": None, "emb": 0, "emb_names": [], "sig": data.count(b"%PDF-"),
@@ -615,7 +453,7 @@ def convert_sources(overwrite=False):
             continue
         seen[r["name"]] = r
     if not ensure_parquet("qa"):
-        print("골든데이터셋 parquet 이 있어야 train/dev 를 나눌 수 있습니다.")
+        print("qa parquet 이 있어야 train/dev 를 나눌 수 있습니다.")
         return 1
     dev = dev_names()
     items = sorted(seen.values(), key=lambda x: (x["split"], x["name"]))
@@ -731,28 +569,21 @@ def convert_sources(overwrite=False):
 # ======================= 실행 옵션 =======================
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        description="korag law: parquet → PDF · 골든데이터셋 · 결과 파일",
+        description="korag law: parquet → PDF · 결과 파일 (골든데이터셋은 만들지 않는다)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="예) uv run python packages\\data\\src\\data\\convert_sources_pdfs.py --all")
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--all", action="store_true", help="전부: sources(PDF·결과 json·문서 목록) → qa(골든데이터셋·PDF 확인). 있는 PDF·골든데이터셋도 덮어쓴다")
-    g.add_argument("--qa", action="store_true", help="골든데이터셋만: 내용이 같으면 그대로, 다르면 기존 파일을 지우고 새로 만든다. 결과 json 은 _날짜로 보관")
+    g.add_argument("--all", action="store_true", help="PDF 전부 다시: PDF·결과 json·문서 목록. 있는 PDF 도 덮어쓴다")
     g.add_argument("--pdf", action="store_true", help="PDF 만: 파일명만 확인해서 없으면 만들고 있으면 넘어간다. 결과 json·문서 목록은 만든다")
     args = ap.parse_args(argv)
 
     print(f"프로젝트 루트   : {ROOT}")
     print(f"parquet · PDF   : {SRC}")
-    print(f"qa · 골든데이터셋: {QA_SRC}")
+    print(f"qa parquet      : {QA_SRC}")
     print(f"결과 폴더       : {OUT}")
     if args.all:
-        print("\n[--all] sources → qa 순서로 전부 다시 만듭니다.")
-        r = convert_sources(overwrite=True)
-        if r:
-            return r
-        return convert_qa(force=True)
-    if args.qa:
-        print("\n[--qa] 골든데이터셋만 확인합니다.")
-        return convert_qa(force=False)
+        print("\n[--all] PDF 를 전부 다시 만듭니다.")
+        return convert_sources(overwrite=True)
     print("\n[--pdf] PDF 파일명을 확인하고 없는 것만 만듭니다.")
     return convert_sources(overwrite=False)
 
