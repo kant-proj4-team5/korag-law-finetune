@@ -43,7 +43,7 @@
 #         tokens_total, tokens_max_page)을 이어받는다. 새 문서의 이 값들은 null (05번이 계산하던 값이라 이 스크립트는 계산하지 않는다).
 #   - 결과의 pdf_path 는 <프로젝트 루트> 기준 상대경로다. 예) packages/data/raw/pdf/train/법인세법_시행규칙.pdf
 #
-# 결과 파일 버전 관리 (artifacts\processed 바로 아래: sources_law_pdfs.json, law_qa_pdf_check.json, law_doc_manifest.jsonl)
+# 결과 파일 버전 관리 (artifacts\processed 바로 아래: sources_law_pdfs.json, law_doc_manifest.jsonl)
 #   - 최신 파일은 날짜 없는 이름으로 만든다.
 #   - 같은 이름이 이미 있으면, 기존 파일은 이름 뒤에 _현재시간(YYYYMMDDHHMMSS, 초까지)을 붙여 보관하고 새 파일을 만든다.
 #     예) sources_law_pdfs.json → sources_law_pdfs_20261130185712.json
@@ -94,7 +94,7 @@ OUT = ARTIFACTS / "processed"
 MANIFEST = OUT / "law_doc_manifest.jsonl"
 CATEGORY = "law"
 
-WRITE_RESULT_JSONL = False      # True 로 바꾸면 결과 파일(sources_law_pdfs, law_qa_pdf_check)의 .jsonl 도 함께 만든다
+WRITE_RESULT_JSONL = False      # True 로 바꾸면 결과 파일(sources_law_pdfs)의 .jsonl 도 함께 만든다
 
 # 매니페스트 항목 순서 (기존 파일과 같게, dup_rows 만 뺀 것)
 MANIFEST_KEYS = ["doc_id", "doc", "doc_type", "category", "split", "n_pages", "n_chars_total",
