@@ -2,6 +2,7 @@
 
 import pytest
 
+from common.constants import MAX_INPUT_TOKENS
 from common.errors import InputTooLongError
 from common.tokens import count_prompt_tokens
 from common.types import Passage
@@ -78,10 +79,16 @@ def test_select_window_cuts_a_single_huge_line():
 
 
 def test_generator_build_messages_matches_what_generate_sends():
-    text = page_with_relevant_middle(120)  # 글자 수 토큰으로 1,792 를 넘는 쪽
-    assert count_prompt_tokens(build_messages(Q, [gold("p1", text)]), len) > 1792
+    text = page_with_relevant_middle(200)  # 글자 수 토큰으로 입력 한도(MAX_INPUT_TOKENS)를 넘는 쪽
+    assert count_prompt_tokens(build_messages(Q, [gold("p1", text)]), len) > MAX_INPUT_TOKENS
     g = create_generator(len)
     msgs = g.build_messages(Q, [gold("p1", text)])
-    assert count_prompt_tokens(msgs, len) <= 1792 and RELEVANT in msgs[1]["content"]
+    assert count_prompt_tokens(msgs, len) <= MAX_INPUT_TOKENS and RELEVANT in msgs[1]["content"]
     res = g.generate(Q, [gold("p1", text)], "mock")
-    assert res.messages == msgs and res.truncated_passages == ["p1"] and res.input_tokens <= 1792
+    assert res.messages == msgs and res.truncated_passages == ["p1"] and res.input_tokens <= MAX_INPUT_TOKENS
+
+
+def test_build_messages_without_passages_still_fills_the_template():
+    # 평가 모듈은 지문이 없을 때도 입력 모양을 만든다 (근거 없음 기록용). 자를 것이 없으니 오류 없이 양식만 채운다
+    msgs = create_generator(len).build_messages(Q, [])
+    assert [m["role"] for m in msgs] == ["system", "user"] and Q in msgs[1]["content"]

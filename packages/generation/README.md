@@ -13,8 +13,8 @@
 ## 할 일
 - [ ] `src/generation/endpoint.py`: 튜터 Endpoint 호출 (파일 안의 요청 형식·오류 규칙)
 - [x] `src/generation/prompt.py` 프롬프트 A (지정 원문, 검색 없음): `GOLD_SYSTEM_PROMPT`. 지문의 `rank` 가 없으면 이 프롬프트를 쓴다
-- [ ] `src/generation/prompt.py` 프롬프트 B (검색 지문): A 와 따로 둔다. 검색 결과 형식이 정해지면 만든다 (학습 후에 바꾸면 비교를 다시 돌려야 함)
-- [x] `src/generation/context.py` 지정 원문 자르기: 1,792토큰을 넘으면 질문과 가장 많이 겹치는 연속된 줄 구간만 남기고 `…(중략)…` 표시, `truncated_passages` 에 기록
+- [x] `src/generation/prompt.py` 프롬프트 B (검색 지문): `SEARCH_SYSTEM_PROMPT`. A·B 문구는 새 한도(3,072)에서 세 라운드 튜닝 후 지금 문구로 확정 — `docs/prompt_tuning_ab.md` (학습 후에 바꾸면 비교를 다시 돌려야 함)
+- [x] `src/generation/context.py` 지정 원문 자르기: 입력 한도(`MAX_INPUT_TOKENS`, 2,560토큰)를 넘으면 질문과 가장 많이 겹치는 연속된 줄 구간만 남기고 `…(중략)…` 표시, `truncated_passages` 에 기록
 - [ ] `src/generation/context.py` 검색 지문: 마지막 지문 자르기 등
 
 ## 지정 원문 지문 형식 (data 의 gold_passages 와 맞춘 약속)
