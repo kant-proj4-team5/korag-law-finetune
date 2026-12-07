@@ -11,12 +11,12 @@ from generation.finetune import checks
 from generation.prompt import build_messages
 
 
-def _p(cid, text):
-    return Passage(chunk_id=cid, doc_id="d", source="a.pdf", page=1, text=text)
+def _p(cid, text, rank=None):
+    return Passage(chunk_id=cid, doc_id="d", source="a.pdf", page=1, text=text, rank=rank, score=None if rank is None else 1.0)
 
 
 def test_assemble_drops_rest_after_first_overflow():
-    ps = [_p("c1", "가" * 50), _p("c2", "나" * 900), _p("c3", "다" * 10)]
+    ps = [_p("c1", "가" * 50, 1), _p("c2", "나" * 900, 2), _p("c3", "다" * 10, 3)]
     limit = count_prompt_tokens(build_messages("질문?", ps[:1]), len) + 80  # c1 은 들어가고 c2 는 안 들어가는 한도
     ctx = assemble("질문?", ps, build_messages, len, limit=limit)
     assert [p.chunk_id for p in ctx.passages] == ["c1"] and ctx.dropped == ["c2", "c3"]
