@@ -29,8 +29,9 @@
   합친 지문이 넘으면 가장 점수 높은 조각만으로 다시 넣어 본다. 지문 하나의 토큰은 청크 파일의 n_tokens(Qwen3-14B
   토크나이저)로 센 본문 추정치에, 생성 프롬프트가 지문마다 붙이는 머리말 '[S1] (파일명 쪽)' 몫(HEADER_TOKENS + 파일명
   글자 수)을 더한 상한이다. 페이지 조각(토큰 수 없음)은 가드를 적용하지 않는다. 최종 입력 한도(common MAX_INPUT_TOKENS, 2026-12-03 2,560)는 생성 파트가 다시 확인한다.
-- 합친 지문의 점수는 그 자리를 정한 조각(묶음에서 가장 높은 후보)의 점수, page 는 원문 순서 첫 조각의 쪽, chunk_id 는
-  '문서ID#순번+순번' (예: d_c11bcef7#0013+0016) 이다. 결과는 점수 내림차순, rank 1부터, 최대 k개.
+- 합친 지문의 점수는 그 자리를 정한 조각(묶음에서 가장 높은 후보)의 점수, page 는 원문 순서 첫 조각의 쪽, pages 는
+  모든 조각이 걸친 쪽 전부(오름차순, 중복 없음, #42 계약), chunk_id 는 '문서ID#순번+순번' (예: d_c11bcef7#0013+0016) 이다.
+  청크 지문의 pages 는 청크 행의 pages (OCR 청크처럼 칸이 없으면 [page_start]). 결과는 점수 내림차순, rank 1부터, 최대 k개.
 """
 
 from __future__ import annotations
@@ -119,6 +120,7 @@ def page_passages(page: Page) -> Iterator[Passage]:
                 doc_id=page.doc_id,
                 source=page.source,
                 page=page.page,
+                pages=[page.page],  # 페이지 조각은 한 쪽 안에서 자른다 (#42 계약: 걸친 쪽을 모두 넣는다)
                 text=text,
                 doc_type=page.doc_type,
                 metadata=page.metadata,
@@ -138,6 +140,7 @@ def row_chunk(row: dict, page: Page | None = None) -> Chunk:
         doc_id=row["doc_id"],
         source=page.source if page else row["doc"],
         page=row["page_start"],
+        pages=row.get("pages") or [row["page_start"]],  # OCR 청크 파일에는 pages 칸이 없다 (한 쪽짜리)
         text=row["text"],
         doc_type=page.doc_type if page else None,
         metadata=page.metadata if page else None,
@@ -429,7 +432,9 @@ class BM25Retriever:
             chunk_id = f"{first.doc_id}#" + "+".join(f"{piece.order:04d}" for piece in pieces)
         else:
             chunk_id = "+".join(piece.passage.chunk_id for piece in pieces)
-        return first.model_copy(update={"chunk_id": chunk_id, "text": text, "score": score})
+        # model_copy 는 계약 검사(정렬 · 중복 정리)를 거치지 않으므로 조각들의 쪽을 직접 정리해 넣는다.
+        pages = sorted({n for piece in pieces for n in piece.passage.all_pages})
+        return first.model_copy(update={"chunk_id": chunk_id, "text": text, "score": score, "pages": pages})
 
     def as_langchain(self, k: int) -> LangChainRetriever:
         return LangChainRetriever(search=self, k=k)

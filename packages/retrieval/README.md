@@ -43,6 +43,7 @@ RETRIEVAL_RERANK=true   # true = 리랭커로 순서 (비교 · 평가) / false 
   2. BM25: 서비스가 시작할 때 메모리에 만든다 (파일 없음).
   3. Qdrant: 벡터를 켜고 시작하면 컬렉션의 (chunk_id, 본문 해시)를 지금 청크와 비교해 다르면 자동으로 다시 만든다
      (GPU 에서 청크 12,916개 약 3분). 같으면 그대로 쓴다.
+- 지문의 쪽: `page` 는 첫 쪽, `pages` 는 걸친 쪽 전부다 (#42 계약). 합친 지문은 모든 조각의 쪽을 모은다.
 - torch · sentence-transformers · qdrant-client 는 의존성 PR #32 (`chore/retrieval-deps`)로 이 패키지 `pyproject.toml` 에 넣는다.
   #32 머지 전에는 `uv pip install` 로 설치하고 `uv run --no-sync` 로 실행한다. 머지 뒤에는 `uv sync` 로 깔린다
   (GPU 판 torch 를 직접 깔아 쓰는 PC 는 `uv sync` 가 PyPI 판으로 바꾸므로 계속 `--no-sync` 로 실행한다).

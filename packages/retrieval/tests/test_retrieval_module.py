@@ -9,6 +9,7 @@ def test_mock_finds_page_with_shared_words():
              Page(doc_id="b", source="b.pdf", page=1, text="출장 여비 정산")]
     res = MockKeywordRetriever(pages).retrieve("야간 작업실 예약", 2)
     assert res[0].doc_id == "a"
+    assert res[0].pages == [1]  # #42 계약: 목업도 걸친 쪽(한 쪽)을 pages 에 넣는다
 
 
 def test_mock_keeps_doc_info():
