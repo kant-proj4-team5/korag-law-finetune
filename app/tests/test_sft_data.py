@@ -46,12 +46,28 @@ def _build(dp, count):
     return cli.build_sft_data(dp, generation.create_generator(count), count)
 
 
-def test_chunk_passages_keep_order_doc_and_pages(mock_data):
+def test_chunk_passages_keep_chunks_doc_and_pages(mock_data):
     it = _with_chunks(mock_data.load_items("train")[0])
-    ps = cli._chunk_passages(it)
-    assert [p.chunk_id for p in ps] == [c.chunk_id for c in it.gold_chunks]  # 데이터에 적힌 순서 그대로
-    assert (ps[1].doc_id, ps[1].source, ps[1].page, ps[1].pages) == ("doc-other", "가상_다른문서.pdf", 2, [2, 3])
-    assert ps[0].text == it.gold_chunks[0].chunk_text
+    ps = {p.chunk_id: p for p in cli._chunk_passages(it)}
+    assert sorted(ps) == sorted(c.chunk_id for c in it.gold_chunks)  # 빠지거나 늘지 않는다 (순서만 섞는다)
+    x = ps[f"{it.qid}#x"]
+    assert (x.doc_id, x.source, x.page, x.pages) == ("doc-other", "가상_다른문서.pdf", 2, [2, 3])
+    assert ps[f"{it.qid}#ev"].text == it.gold_chunks[0].chunk_text
+    assert all(p.score is None and p.rank is None for p in ps.values())
+
+
+def _many_chunks(it: QAItem, n: int = 6) -> QAItem:
+    chunks = [{"doc_id": "d", "doc": "d.pdf", "pages": [1], "chunk_id": f"{it.qid}#{i}", "chunk_text": f"청크 {i}"} for i in range(n)]
+    return QAItem.model_validate({**it.model_dump(), "gold_chunks": chunks})
+
+
+def test_chunk_passages_shuffle_is_fixed_per_item(mock_data):
+    """같은 문항은 몇 번을 돌려도 같은 순서, 문항마다 순서가 다르다 (데이터에 적힌 순서를 그대로 쓰지 않는다)."""
+    items = [_many_chunks(it) for it in mock_data.load_items("train")]
+    orders = [[p.chunk_id.split("#")[1] for p in cli._chunk_passages(it)] for it in items]
+    assert orders == [[p.chunk_id.split("#")[1] for p in cli._chunk_passages(it)] for it in items]
+    assert any(o != [str(i) for i in range(6)] for o in orders)
+    assert len({tuple(o) for o in orders}) > 1
 
 
 def test_sft_and_dpo_input_is_gold_chunks_not_pages(mock_data, count):
@@ -61,7 +77,7 @@ def test_sft_and_dpo_input_is_gold_chunks_not_pages(mock_data, count):
     it = train[0]
     rows = {r["id"]: r for r in read_jsonl(artifacts_dir("finetune", "sft_train.jsonl"))}
     user = rows[it.qid]["messages"][1]["content"]
-    assert 0 <= user.find(f"[근거 청크 {it.qid}]") < user.find(f"[오답 청크 {it.qid}]")  # 근거 · 오답 청크가 둘 다, 순서대로
+    assert f"[근거 청크 {it.qid}]" in user and f"[오답 청크 {it.qid}]" in user  # 근거 · 오답 청크가 둘 다 (순서는 섞임)
     assert mock_data.gold_passages(it)[0].text not in user  # 쪽 본문은 넣지 않는다
     pairs = read_jsonl(artifacts_dir("finetune", "dpo_pairs.jsonl"))
     assert len(pairs) >= 3 and all(f"[근거 청크 {p['id']}]" in p["prompt"][1]["content"] for p in pairs)  # DPO 도 같은 청크

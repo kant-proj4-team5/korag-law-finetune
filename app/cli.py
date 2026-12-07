@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import random
 
 from dotenv import load_dotenv
 
@@ -68,13 +69,21 @@ def _group_ids(items) -> dict[str, str]:
     return {it.qid: root_min[find(it.sources[0]["doc_id"])] if it.sources else f"nosrc:{it.qid}" for it in items}
 
 
-def _chunk_passages(item) -> list[Passage]:
-    """학습 입력 지문: 문항의 gold_chunks(근거 청크 + 일부러 넣은 오답 청크)를 데이터에 적힌 순서 그대로 지문으로 바꾼다.
+SHUFFLE_SALT = "sft-passages-v1"  # 바꾸면 학습 데이터의 지문 순서가 모두 바뀐다 (바꾸는 것도 PR 로 남긴다)
 
-    검색을 거치지 않아 점수 · 순위는 비워 둔다 (어느 지시문으로 보낼지는 생성과 정할 일).
+
+def _chunk_passages(item) -> list[Passage]:
+    """학습 입력 지문: 문항의 gold_chunks(근거 청크 + 일부러 넣은 오답 청크)를 지문으로 바꾸고 순서를 섞는다.
+
+    데이터에는 근거 청크가 앞에 오는 문항이 많아, 그대로 두면 모델이 "첫 지문 = 근거"라는 지름길을 배울 수 있다 (팀 결정 2026-12-07).
+    시드는 문항 id 로 정해 누가 언제 돌려도 같은 순서가 나온다 (문자열 시드는 PYTHONHASHSEED 와 상관없다).
+    SFT · DPO 학습 입력에만 쓴다. 평가 · 서비스(검색 순위 순서)와 비교 문항(지정 원문)은 섞지 않는다.
+    검색을 거치지 않아 점수 · 순위는 비워 둔다.
     """
-    return [Passage(chunk_id=c.chunk_id, doc_id=c.doc_id, source=c.doc, page=c.pages[0], pages=c.pages, text=c.chunk_text)
-            for c in item.gold_chunks]
+    ps = [Passage(chunk_id=c.chunk_id, doc_id=c.doc_id, source=c.doc, page=c.pages[0], pages=c.pages, text=c.chunk_text)
+          for c in item.gold_chunks]
+    random.Random(f"{SHUFFLE_SALT}:{item.qid}").shuffle(ps)
+    return ps
 
 
 def build_sft_data(dp: DataProvider, gen: Generator, count) -> dict:
