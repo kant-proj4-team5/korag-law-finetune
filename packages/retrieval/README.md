@@ -12,7 +12,7 @@
 
 ## 할 일
 - [ ] `src/retrieval/bm25.py` 의 `BM25Retriever` 구현 (청크·한국어 토큰화·인덱스)
-- [ ] 청크 크기와 `DEFAULT_TOP_K` 를 정할 때 지문 여러 개가 입력 1,792토큰 안에 들어가는지 생성 담당과 확인
+- [ ] 청크 크기와 `DEFAULT_TOP_K` 를 정할 때 지문 여러 개가 입력 2,560토큰(`common.constants.MAX_INPUT_TOKENS`) 안에 들어가는지 생성 담당과 확인
 - [x] (선택) 벡터 검색·리랭킹·검색 방식 비교. 근거 없음은 리랭커 점수 임계값(-4)으로 정한다
 - [ ] 완성되면 `src/retrieval/__init__.py` 의 `create_retriever()` 를 바꾸기
 
