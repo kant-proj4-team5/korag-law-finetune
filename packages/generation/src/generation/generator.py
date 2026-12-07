@@ -21,7 +21,11 @@ class Generator:
         self._count = token_counter
 
     def build_messages(self, question: str, passages: list[Passage]) -> list[dict]:
-        return build_messages(question, passages)
+        """generate() 가 실제로 보낼 입력과 같다 (한도에 맞춰 자른 뒤). SFT 학습 데이터도 이것으로 만든다.
+        지문이 없으면 자를 것이 없으므로 양식만 채운다 (평가 모듈이 근거 없음을 기록할 때 부른다)."""
+        if not passages:
+            return build_messages(question, passages)
+        return assemble(question, passages, build_messages, self._count).messages
 
     def generate(self, question: str, passages: list[Passage], version: str, *, callbacks: list | None = None) -> GenerationResult:
         if not passages:
@@ -36,7 +40,8 @@ class Generator:
         if not answer.strip():
             raise OutputInvalidError("모델이 빈 답변을 돌려줬습니다")
         return GenerationResult(answer=answer.strip(), model_version=version, model_name=model_name,
-                                used_passages=ctx.passages, dropped_passages=ctx.dropped, messages=ctx.messages,
+                                used_passages=ctx.passages, dropped_passages=ctx.dropped,
+                                truncated_passages=ctx.truncated, messages=ctx.messages,
                                 input_tokens=ctx.input_tokens, latency_ms=(time.perf_counter() - started) * 1000)
 
     def warmup(self, version: str) -> None:

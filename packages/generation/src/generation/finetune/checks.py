@@ -102,7 +102,7 @@ def check_adapter_config(cfg: dict) -> None:
 
 
 def generate_once(model, tokenizer, ids: list[int]) -> str:
-    """튜터 노트북과 같은 생성 설정으로 한 번 답한다. 256토큰에서 끊기면 에러."""
+    """튜터 노트북과 같은 생성 설정으로 한 번 답한다. MAX_NEW_TOKENS 안에 끝나지 않으면 에러."""
     import torch
 
     if len(ids) + MAX_NEW_TOKENS > MAX_TOTAL_TOKENS:
@@ -114,7 +114,7 @@ def generate_once(model, tokenizer, ids: list[int]) -> str:
                              eos_token_id=tokenizer.eos_token_id, pad_token_id=tokenizer.eos_token_id)
     new = out[0, x.shape[-1]:]
     if len(new) >= MAX_NEW_TOKENS and new[-1].item() != tokenizer.eos_token_id:
-        raise CheckError("답변이 256토큰에서 끝나지 않았습니다")
+        raise CheckError(f"답변이 {MAX_NEW_TOKENS}토큰 안에 끝나지 않았습니다")
     return tokenizer.decode(new, skip_special_tokens=True).strip()
 
 
