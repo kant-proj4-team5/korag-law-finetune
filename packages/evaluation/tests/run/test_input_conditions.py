@@ -176,5 +176,5 @@ def test_gold_pages_count_every_page_the_passage_spans(fakes):
     item = fakes.item("d9", "dev", "d", [1, 2])
     start_only = Passage(chunk_id="c", doc_id="d", source="d.pdf", page=1, text="본문")
     spanning = Passage(chunk_id="c", doc_id="d", source="d.pdf", page=1, pages=[1, 2], text="본문")
-    assert gold_pages_in(item, [start_only]) == [("d", 1)]  # pages 가 없으면 시작 쪽만 센다
+    assert gold_pages_in(item, [start_only]) == [("d", 1)]  # pages 가 없으면 시작 쪽만 본다
     assert gold_pages_in(item, [spanning]) == [("d", 1), ("d", 2)]

@@ -34,7 +34,7 @@ def test_gold_pages_count_every_source_document():
         answer="답",
         sources=[{"doc_id": "a", "doc": "a.pdf", "pages": [1, 2]}, {"doc_id": "b", "doc": "b.pdf", "pages": [1]}],
     )
-    # b 의 1쪽은 있지만 a 의 1쪽과 쪽 번호가 같아도 다른 문서라 a 쪽으로 세지 않는다
+    # b 의 1쪽은 있지만 a 의 1쪽과 쪽 번호가 같아도 다른 문서라 a 쪽으로 보지 않는다
     assert gold_pages_in(item, [_passage("a", 2), _passage("b", 1)]) == [("a", 2), ("b", 1)]
     assert gold_label(gold_of(item)) == "a.pdf 1,2쪽 · b.pdf 1쪽"
 
@@ -65,7 +65,7 @@ def test_record_reads_old_single_document_files():
 
 
 def test_coverage_is_not_applicable_when_item_has_no_source_documents():
-    # 근거 문서가 없는 예외 문항: 찾은 쪽 0개 = 근거 쪽 0개를 '전부'로 세지 않는다 (호출 실패여도 같다)
+    # 근거 문서가 없는 예외 문항: 찾은 쪽 0개 = 근거 쪽 0개를 '전부'로 보지 않는다 (호출 실패여도 같다)
     for found in ([], None):
         record = RunRecord.from_json({**BASE, "gold": [], "gold_pages_retrieved": [], "gold_pages_in_input": found})
         assert retrieved_coverage(record) == NO_GOLD and gold_coverage(record) == NO_GOLD

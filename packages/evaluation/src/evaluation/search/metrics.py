@@ -1,6 +1,6 @@
 """검색 결과의 코드 지표. 근거 청크(gold_chunks 중 evidence 가 있는 청크)를 chunk_id 로 맞춘다.
 
-검색 모듈은 같은 조 · 같은 사례 조각을 한 지문으로 합친다 (chunk_id `문서ID#0013+0016`). 합친 지문은 조각 id 로 풀어 센다.
+검색 모듈은 같은 조 · 같은 사례 조각을 한 지문으로 합친다 (chunk_id `문서ID#0013+0016`). 합친 지문은 조각 id 로 풀어 본다.
 """
 
 from __future__ import annotations
@@ -42,9 +42,9 @@ class SearchScore:
     """첫 근거 청크 순위의 역수 (없으면 0). 근거 청크가 없거나 검색에 실패했으면 None."""
     page_coverage: str | None
     """근거 쪽이 검색 결과에: 전부 / 일부 / 없음 / 해당 없음. 검색에 실패했으면 None.
-    검색 지문이 Passage.pages 를 채우지 않으면 합친 지문도 시작 쪽만 센다."""
+    검색 지문이 Passage.pages 를 채우지 않으면 합친 지문도 시작 쪽만 본다."""
     failed: bool
-    """검색 실패 (지표는 0 이 아니라 '확인 안 됨'으로 센다)."""
+    """검색 실패 (지표는 0 이 아니라 '확인 안 됨'으로 둔다)."""
 
 
 def score_item(item: QAItem, passages: Sequence[Passage], *, failed: bool = False) -> SearchScore:

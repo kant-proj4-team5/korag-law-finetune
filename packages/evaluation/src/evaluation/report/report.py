@@ -2,9 +2,9 @@
 
 비교표 앞부분(실행 기록 · 비교 구성 · 분리 검사 · 실행 결과 · 근거 위치)은 실행 결과만으로 만들고
 (입력 지문 RAGAS 는 ragas_inputs.py 가 미리 매겨 둔 점수 파일을 읽기만 한다),
-뒷부분(직접 판정)은 판정자 시트를 합친 뒤 tally.py 로 센다. 계산 규칙은 tally.py 에 있다.
-LLM 심판 판정 시트(judge_{stage}_llm.csv, judge/review.py)가 있으면 판정자 시트 대신 그 시트의 최종 값(사람 검수 우선)으로 센다.
-4칸 집계는 비교(run/conditions.comparisons)마다, 기준별 · 실패 원인은 실행마다 센다.
+뒷부분(직접 판정)은 판정자 시트를 합친 뒤 tally.py 로 집계한다. 계산 규칙은 tally.py 에 있다.
+LLM 심판 판정 시트(judge_{stage}_llm.csv, judge/review.py)가 있으면 판정자 시트 대신 그 시트의 최종 값(사람 검수 우선)으로 집계한다.
+4칸 집계는 비교(run/conditions.comparisons)마다, 기준별 · 실패 원인은 실행마다 집계한다.
 """
 
 from __future__ import annotations
@@ -142,7 +142,7 @@ def build_report(stage: Stage) -> str:
                 overlap.pending_consensus,
                 consensus_path(stage),
             )
-    # 결론은 판정을 다 센 뒤에 만들지만 실행 기록보다 앞에 둔다
+    # 결론은 판정을 다 집계한 뒤에 만들지만 실행 기록보다 앞에 둔다
     report = "\n".join([f"# 비교표 ({stage})", "", *conclusion, "", *lines]) + "\n"
     report_path(stage).write_text(report, encoding="utf-8")
     items = _item_views(stage, versions, index, final=final, judged_by=judged_by, comps=comps, ragas=ragas)
@@ -558,7 +558,7 @@ def _shape_section(runs: Runs) -> list[str]:
             )
     note = (
         "자동 보조 지표 (판정 · 버전 선택에 쓰지 않는다). "
-        "근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등)은 '· 예외 문항' 행에 따로 세고, 받은 지문과 비교하는 세 칸은 '해당 없음'이다. "
+        "근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등)은 '· 예외 문항' 행에 따로 집계하고, 받은 지문과 비교하는 세 칸은 '해당 없음'이다. "
         "길이 비율이 줄었다면 빠진 조건이 없는지 c2 · c3 판정으로 확인한다. "
         "수치 일치는 참고 답과 지문에 함께 나오는 숫자 표현(10일, 100분의 2 …)이 답에도 있는 수다 (c3 보조). "
         "근거 없는 조문 인용은 지문에 없는 제N조 · 별표 N 을 말한 답 수다 (c4 보조). "
@@ -614,7 +614,7 @@ def _ragas_section(stage: Stage, loaded: Mapping[str, InputScores | None]) -> li
         "판정 · 버전 선택에 쓰지 않는다. "
         "문맥 재현율은 참고 답 문장이 지문으로 뒷받침되는 비율, 문맥 정밀도는 참고 답에 쓸모 있는 지문이 위쪽에 온 정도다 (n = 점수가 나온 문항). "
         "입력이 같은 실행끼리(모델만 바꾼 비교)는 점수가 같으므로, 입력 조건을 바꾼 비교에만 쓴다. "
-        f"{name} 실패는 0점이 아니라 따로 센다. 매길 문항은 응답 성공 · 근거 문서가 있는 답이다."
+        f"{name} 실패는 0점이 아니라 따로 집계한다. 매길 문항은 응답 성공 · 근거 문서가 있는 답이다."
     )
     return [title, "", *_table(header, rows), "", note, judge_line]
 
@@ -656,8 +656,8 @@ def _coverage_section(stage: Stage, runs: Runs) -> list[str]:
         "",
         "검색됐는데 입력에 없거나 일부만 있으면 입력 구성 누락이다 (지문이 한도로 빠짐 · 잘림).",
         f"'{NO_GOLD}'는 근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등)이다. 근거를 찾았는지 따지지 않는다.",
-        "여러 쪽에 걸친 지문은 걸친 쪽(Passage.pages)을 모두 센다. pages 를 채우지 않은 지문은 시작 쪽만 세어 "
-        "둘째 쪽부터 근거인 문항을 '일부' · '없음'으로 셀 수 있다.",
+        "여러 쪽에 걸친 지문은 걸친 쪽(Passage.pages)을 모두 본다. pages 를 채우지 않은 지문은 시작 쪽만 보므로 "
+        "둘째 쪽부터 근거인 문항을 '일부' · '없음'으로 잡힐 수 있다.",
     ]
     return lines
 
@@ -729,7 +729,7 @@ def _review_section(review: ReviewStats, judge: str) -> list[str]:
         f"### 사람-{judge} 일치율 (기준 {AGREEMENT_MIN}, 검수 문항에서 사람과 {judge} 가 둘 다 적은 칸, "
         f"기준마다 {AGREEMENT_MIN_CELLS}칸 이상)",
         "",
-        f"검수 문항은 {judge} 판정으로 파인튜닝 비교가 갈린 문항을 먼저 골랐다. 두 묶음을 따로 세고, 칸이 있는 묶음마다 기준을 넘어야 한다.",
+        f"검수 문항은 {judge} 판정으로 파인튜닝 비교가 갈린 문항을 먼저 골랐다. 두 묶음을 따로 집계하고, 칸이 있는 묶음마다 기준을 넘어야 한다.",
         "",
         *_table(["기준", f"{DISCORDANT} 일치 / 비교", "일치율", f"{OTHERS} 일치 / 비교", "일치율", "판단"], rows),
         "",

@@ -24,7 +24,7 @@ def items_hash(items: Sequence[QAItem]) -> str:
 
 
 def check_separation(data: DataProvider) -> dict[str, object]:
-    """학습 · 개발 · 최종 문항의 출처 문서가 겹치지 않는지 확인하고, 학습 문항과 지문이 같은 평가 문항을 센다.
+    """학습 · 개발 · 최종 문항의 출처 문서가 겹치지 않는지 확인하고, 학습 문항과 지문이 같은 평가 문항 수를 낸다.
 
     Raises:
       DataValidationError: 같은 문서가 두 묶음에 있거나 qid 가 겹칠 때 (평가를 시작하지 않는다).
@@ -58,7 +58,7 @@ def gold_pages_in(item: QAItem, passages: Sequence[Passage]) -> list[PageKey]:
     """근거 쪽 중 passages 에 들어 있는 쪽 (문서 · 쪽으로 맞춘다. chunk_id 는 검색기마다 다르다).
 
     여러 쪽에 걸친 지문은 걸친 쪽 전부(Passage.all_pages)가 든 것으로 본다. pages 를 채우지 않은 지문은
-    시작 쪽(page)만 세므로, 둘째 쪽부터 근거인 문항은 근거가 입력에 있어도 '일부' · '없음'으로 셀 수 있다.
+    시작 쪽(page)만 보므로, 둘째 쪽부터 근거인 문항은 근거가 입력에 있어도 '일부' · '없음'으로 잡힐 수 있다.
     """
     found: set[PageKey] = set()
     for p in passages:
@@ -68,7 +68,7 @@ def gold_pages_in(item: QAItem, passages: Sequence[Passage]) -> list[PageKey]:
 
 def coverage(found: Sequence[PageKey] | None, pages: Sequence[PageKey]) -> str | None:
     """찾은 근거 쪽(found)이 근거 쪽(pages)을: 전부 / 일부 / 없음 / 해당 없음(근거 쪽 0개). found 가 None 이면 None."""
-    if not pages:  # 찾은 쪽 0개 = 근거 쪽 0개를 '전부'로 세지 않는다
+    if not pages:  # 찾은 쪽 0개 = 근거 쪽 0개를 '전부'로 보지 않는다
         return NO_GOLD
     if found is None:
         return None
