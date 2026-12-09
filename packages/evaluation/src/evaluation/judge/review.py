@@ -192,6 +192,28 @@ def answers_fingerprint(plan: JudgePlan, index: Index, versions: Sequence[str]) 
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
+def discordant_qids(
+    plan: JudgePlan,
+    versions: Sequence[str],
+    key: Key,
+    verdicts: Mapping[str, Verdict | None],
+    applies: Applies,
+) -> list[str]:
+    """심판 판정으로 파인튜닝 비교(B-1 대 B-2)의 충족이 갈린 문항 (판정 계획 순서). 비교가 없으면 빈 목록."""
+    comp = next((c for c in comparisons(versions) if c.kind == "파인튜닝"), None)
+    discordant = []
+    for q in plan.judged_qids:
+        verdict = verdicts.get(q)
+        if comp is None or verdict is None:
+            continue
+        label_of = {v: lab for lab, v in key[q].items()}
+        before = judge_satisfied(verdict, label_of[comp.before], applies[q])
+        after = judge_satisfied(verdict, label_of[comp.after], applies[q])
+        if before is not None and after is not None and before != after:
+            discordant.append(q)
+    return discordant
+
+
 def select_review(
     stage: Stage,
     plan: JudgePlan,
@@ -205,17 +227,7 @@ def select_review(
     Returns:
       (검수 문항, 그중 갈린 문항). 둘 다 판정 계획 순서. 파인튜닝 비교가 없으면 전체에서 고르고 갈린 문항은 없다.
     """
-    comp = next((c for c in comparisons(versions) if c.kind == "파인튜닝"), None)
-    discordant = []
-    for q in plan.judged_qids:
-        verdict = verdicts.get(q)
-        if comp is None or verdict is None:
-            continue
-        label_of = {v: lab for lab, v in key[q].items()}
-        before = judge_satisfied(verdict, label_of[comp.before], applies[q])
-        after = judge_satisfied(verdict, label_of[comp.after], applies[q])
-        if before is not None and after is not None and before != after:
-            discordant.append(q)
+    discordant = discordant_qids(plan, versions, key, verdicts, applies)
     rng = random.Random(f"{JUDGE_SEED}:{stage}:review")
     picked = rng.sample(discordant, min(REVIEW_DISCORDANT, len(discordant)))
     rest = [q for q in plan.judged_qids if q not in picked]

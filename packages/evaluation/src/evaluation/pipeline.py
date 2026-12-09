@@ -3,11 +3,13 @@
 Drive 에서 받은 zip 은 실행 폴더 자리(EVAL_ROOT)에 풀고, 폴더를 주면 그 안의 실행 폴더를 그 자리에서 쓴다.
 zip 을 풀 때 Drive 가 덧씌운 겉 폴더는 버리고 실행 폴더만 남긴다. 여러 개를 주면 실행 폴더마다 차례로 처리하고,
 같이 준 폴더끼리 저장된 심판 응답 · RAGAS 점수를 나눠 써서 같은 A · B-1 답을 폴더마다 다시 판정하지 않는다.
+팀 기준 판정 파일(judge/standard.py 가 내보낸 것, settings.STANDARD_PATHS 자리)로 같은 답에 누구나 같은 판정을 쓴다.
 단계마다 저장된 결과를 이어 쓰므로, 끊기거나 실패가 남으면 같은 명령을 다시 실행한다.
 심판 판정 · RAGAS 는 개발 문항 · 참고 답 · 모델 답 · 지문을 gpt-5.6-luna 에게 보낸다 (--skip-judge · --skip-ragas 로 뺀다).
 
 실행 (저장소 루트, 심판 값은 .env 의 EVAL_JUDGE_*, RAGAS 는 선택 설치 [ragas]):
     uv run --env-file .env python -m evaluation.pipeline <zip 또는 실행 폴더> [...] --open
+    (개발 문항은 settings.STANDARD_PATHS 자리의 팀 기준 판정 파일을 자동으로 쓴다. 팀 기준과 다른 파일이면 멈춘다)
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from common.errors import DataValidationError
 from common.types import Stage
 from evaluation.files import llm_sheet_path, report_html_path, report_path, run_file_name
 from evaluation.judge.client import ChatClient, OpenAIChatClient
-from evaluation.judge.llm import JudgeSummary, judge_stage
+from evaluation.judge.llm import JudgeSummary, cli_standard, judge_stage
 from evaluation.progress import configure_logging
 from evaluation.question_types import QA_DIR, write_question_types
 from evaluation.report.ragas_inputs import ScoringSummary, score_stage
@@ -138,6 +140,7 @@ def process(
     client: ChatClient | None,
     ragas: bool,
     shared: Sequence[Path] = (),
+    standard: Path | None = None,
     qa_dir: Path | None = QA_DIR,
 ) -> RunResult:
     """실행 폴더 하나를 질문 유형 → 심판 판정 → 입력 지문 RAGAS → 비교표 순서로 처리한다.
@@ -151,10 +154,13 @@ def process(
       ragas: 입력 지문 RAGAS 를 매길지.
       shared: 다른 실행 폴더. 그 폴더에 저장된 심판 응답 · RAGAS 점수 중 같은 요청 · 입력의 것을 다시 쓴다
         (에포크 폴더끼리 같은 A · B-1 답을 다시 판정하지 않게).
+      standard: 기준 판정 파일. 같은 요청은 다른 폴더보다 먼저 이 파일의 응답을 쓴다.
       qa_dir: 질문 유형을 읽을 골든데이터셋 폴더. None 이거나 없으면 건너뛴다.
 
     Raises:
-      DataValidationError: 실행끼리 입력 · 환경이 다르거나 심판이 해당 기준을 다 정하지 못했을 때 (judge_stage).
+      FileNotFoundError: 기준 판정 파일이 없을 때 (judge_stage).
+      DataValidationError: 실행끼리 입력 · 환경이 다르거나 심판이 해당 기준을 다 정하지 못했거나,
+        이 폴더에 기준 판정 파일과 다른 심판 응답이 있을 때 (judge_stage).
     """
     with _artifacts_dir(run_dir):
         if qa_dir is not None and qa_dir.is_dir():
@@ -164,14 +170,15 @@ def process(
         judge = None
         shared_eval = [d / "eval" for d in shared if d != run_dir]
         if client is not None:
-            judge = judge_stage(stage, client, shared=shared_eval)
+            judge = judge_stage(stage, client, shared=shared_eval, standard=standard)
             logger.info(
-                "심판 판정: 문항 %d, 답변 판정 성공 %d · 실패 %d, 보낸 요청 %d (다른 실행 폴더에서 가져온 응답 %d), "
-                "검수 문항 %s. 시트 %s",
+                "심판 판정: 문항 %d, 답변 판정 성공 %d · 실패 %d, 보낸 요청 %d "
+                "(기준 판정 파일의 판정을 쓴 요청 %d, 다른 실행 폴더에서 가져온 응답 %d), 검수 문항 %s. 시트 %s",
                 judge.judged,
                 judge.answers_ok,
                 judge.answers_failed,
                 judge.called,
+                judge.from_standard,
                 judge.imported,
                 judge.review if judge.review is not None else "아직 안 고름",
                 llm_sheet_path(stage),
@@ -200,6 +207,7 @@ def process_all(
     *,
     client: ChatClient | None,
     ragas: bool,
+    standard: Path | None = None,
     qa_dir: Path | None = QA_DIR,
 ) -> tuple[list[RunResult], list[Path]]:
     """실행 폴더를 차례로 처리한다 (서로 저장된 응답 · 점수를 나눠 쓴다). (처리한 결과, 실패한 폴더).
@@ -212,7 +220,11 @@ def process_all(
     for run_dir in run_dirs:
         logger.info("── %s", run_dir)
         try:
-            results.append(process(run_dir, stage, client=client, ragas=ragas, shared=run_dirs, qa_dir=qa_dir))
+            results.append(
+                process(
+                    run_dir, stage, client=client, ragas=ragas, shared=run_dirs, standard=standard, qa_dir=qa_dir
+                )
+            )
         except Exception:  # 폴더 단위 최외곽: 기록하고 다음 폴더로
             logger.exception("%s 처리 실패", run_dir)
             failed.append(run_dir)
@@ -269,7 +281,14 @@ def main() -> None:
     p.add_argument("--skip-judge", action="store_true", help="LLM 심판 판정을 하지 않는다")
     p.add_argument("--skip-ragas", action="store_true", help="입력 지문 RAGAS 를 매기지 않는다")
     p.add_argument("--open", action="store_true", help="끝나면 실행 폴더마다 HTML 보고서를 브라우저로 연다")
+    p.add_argument(
+        "--standard", type=Path, help="팀 기준 판정 파일. 주지 않으면 settings.STANDARD_PATHS 자리의 파일을 쓴다"
+    )
+    p.add_argument("--no-standard", action="store_true", help="팀 기준 판정 파일 없이 판정한다 (새 기준을 만들 때만)")
     args = p.parse_args()
+    if args.standard is not None and args.skip_judge:
+        p.error("--standard 는 심판 판정에 쓰므로 --skip-judge 와 함께 줄 수 없습니다 (판정 시트는 그대로 비교표에 쓰인다)")
+    standard = None if args.skip_judge else cli_standard(p, args.stage, args.standard, use=not args.no_standard)
     # 심판 값이 비었으면 zip 을 풀기 전에 멈춘다
     client = None if args.skip_judge else OpenAIChatClient.from_env()
     ragas = not args.skip_ragas and _ragas_installed()
@@ -277,7 +296,7 @@ def main() -> None:
         JudgeConfig.from_env()  # 값만 확인한다. 심판은 폴더마다 score_stage 가 만든다
     run_dirs = resolve_inputs(args.paths, args.root, args.stage)
     logger.info("실행 폴더 %d개: %s", len(run_dirs), [d.name for d in run_dirs])
-    results, failed = process_all(run_dirs, args.stage, client=client, ragas=ragas)
+    results, failed = process_all(run_dirs, args.stage, client=client, ragas=ragas, standard=standard)
     for r in results:
         logger.info("비교표 %s · 보고서 %s", r.report, r.html)
         if args.open:

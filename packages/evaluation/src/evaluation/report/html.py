@@ -81,6 +81,7 @@ def write_html(stage: Stage, report_md: str, items: Sequence[ItemView], titles: 
 # ---------- 집계: 비교표 마크다운 → HTML ----------
 
 _HEADING = re.compile(r"^(#{1,3}) (.*)$")
+_SECTION_LEVEL = 2  # 페이지 제목이 h1 이므로 비교표의 ## 절이 h2, ### 소절이 h3 다
 _TABLE_RULE = re.compile(r"^\|(?:-+\|)+$")
 _CODE = re.compile(r"`([^`]+)`")
 _NUMBER = re.compile(r"^[-+]?\d[\d.,]*%?(?:\s*/\s*\d[\d.,]*%?)?(?:\s*\([^()]*\))?$")
@@ -106,7 +107,7 @@ def _markdown(md: str) -> str:
         if not line.strip():
             i += 1
         elif m := _HEADING.match(line):
-            level = max(2, len(m.group(1)))  # 페이지 제목이 h1 이므로 비교표의 ## 절이 h2 다
+            level = max(_SECTION_LEVEL, len(m.group(1)))
             anchor = f"s-{len(toc) + 1}"
             toc.append((level, anchor, m.group(2)))
             blocks.append(f'<h{level} id="{anchor}">{_inline(m.group(2))}</h{level}>')
@@ -131,7 +132,7 @@ def _toc(headings: Sequence[tuple[int, str, str]]) -> str:
     groups: list[tuple[str, list[str]]] = []
     for level, anchor, title in headings:
         link = f'<a href="#{anchor}">{_inline(title)}</a>'
-        if level == 2 or not groups:
+        if level == _SECTION_LEVEL or not groups:
             groups.append((link, []))
         else:
             groups[-1][1].append(f"<li>{link}</li>")

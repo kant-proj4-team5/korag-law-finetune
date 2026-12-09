@@ -28,11 +28,12 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO
@@ -79,6 +80,11 @@ def run_title(name: str) -> str:
 
 
 # ---------- 경로 ----------
+
+
+def file_sha256(path: Path) -> str:
+    """파일 내용의 SHA-256 (16진수). 팀 기준 판정 파일이 맞는지 볼 때 쓴다."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def run_file_name(stage: Stage, run: str) -> str:
@@ -233,6 +239,24 @@ def write_json(path: Path, obj: Mapping[str, object]) -> None:
     """JSON 파일을 쓴다 (한글 그대로, 들여쓰기 2)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def append_jsonl(path: Path, rows: Iterable[Mapping[str, object]]) -> None:
+    """JSONL 파일 끝에 줄을 덧붙인다 (한글 그대로, 줄 끝 LF). 덧붙일 줄이 없으면 파일을 건드리지 않는다."""
+    lines = [json.dumps(row, ensure_ascii=False) + "\n" for row in rows]
+    if not lines:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as f:
+        f.writelines(lines)
+
+
+def replace_jsonl(path: Path, rows: Iterable[Mapping[str, object]]) -> None:
+    """JSONL 파일을 통째로 바꿔 쓴다 (줄 끝 LF). 다 쓴 임시 파일로 바꾸므로 쓰다 끊겨도 원래 파일은 그대로다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8", newline="\n")
+    tmp.replace(path)
 
 
 def read_records(path: Path) -> list[RunRecord]:

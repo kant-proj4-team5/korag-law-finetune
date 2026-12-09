@@ -18,7 +18,6 @@ from evaluation.settings import STAGES
 from evaluation.text import squash
 
 
-
 def items_hash(items: Sequence[QAItem]) -> str:
     """평가 문항 목록(qid 순서)의 해시. app/deliverables.py 의 eval_items_hash 와 같은 방식이다."""
     return hashlib.sha256("\n".join(i.qid for i in items).encode()).hexdigest()

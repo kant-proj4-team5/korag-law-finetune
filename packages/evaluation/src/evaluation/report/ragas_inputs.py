@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import logging
 import shutil
 import sys
@@ -24,7 +23,7 @@ from typing import Any
 
 from common.io import read_jsonl
 from common.types import Stage
-from evaluation.files import ragas_prompts_path, ragas_run_path
+from evaluation.files import append_jsonl, ragas_prompts_path, ragas_run_path
 from evaluation.progress import configure_logging
 from evaluation.record import RunRecord, input_passages
 from evaluation.run.contexts import sha
@@ -240,9 +239,7 @@ def _rows(path: Path) -> list[dict[str, Any]]:
 
 
 def _append(path: Path, row: Mapping[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    append_jsonl(path, [row])
 
 
 def score_stage(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from pathlib import Path
 from typing import get_args
 
 from common.constants import MIN_FINAL_JUDGED
@@ -40,6 +42,12 @@ AGREEMENT_MIN = (
     0.8  # 기준마다 사람-심판 일치율이 이 값 이상이어야 그 기준의 심판 값을 결론에 쓴다. 심판 결과를 보기 전에 정한다
 )
 AGREEMENT_MIN_CELLS = 20  # 기준마다 검수 칸이 이만큼은 있어야 일치율로 판단한다 (한두 칸으로 0.8 판단이 뒤집히지 않게). 심판 결과를 보기 전에 정한다
+
+# ---------- 팀 기준 판정 파일 (judge/standard.py, 2026-12-09) ----------
+STANDARD_PATHS: Mapping[Stage, Path] = {"dev": Path("artifacts/evaluation/judge_standard/judge_dev_standard.jsonl")}
+"""팀 기준 판정 파일 자리 (저장소 루트 기준). 파일은 커밋하지 않고 슬랙으로 받아 이 자리에 둔다."""
+STANDARD_SHA256: Mapping[Stage, str] = {"dev": "694a276751effd05185f2a620ad1ee5ba8ebb3b4c00a228920d0c482069f42dd"}
+"""팀 기준 판정 파일(윤필수가 만든 것)의 SHA-256. 이 값과 다른 파일로는 판정하지 않는다. 기준을 넓히면 이 값을 함께 바꾼다."""
 
 # ---------- 판정 시트 칸 ----------
 LABELS = "ABCD"  # 모델명 대신 보이는 답변 라벨
