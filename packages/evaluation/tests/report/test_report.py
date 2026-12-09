@@ -120,7 +120,7 @@ def test_report_shows_answer_length_ratio_and_source_overlap(fakes, artifacts, h
 
 def test_source_overlap_ignores_the_question_text():
     row = _row("기한은 7일 이내", "참고", "신고는 7일 이내에 한다", question="기한은?")
-    # 질문 문장을 빼고 보므로 '기한' 조각은 겹침으로 세지 않는다
+    # 질문 문장을 빼고 보므로 '기한' 조각은 겹침으로 보지 않는다
     assert round(source_overlap(row), 2) == round(
         len({"7일", "일이", "이내"}) / len({"기한", "한은", "은7", "7일", "일이", "이내"}), 2
     )
@@ -150,7 +150,7 @@ def _row(answer, reference, context, question="질문?", gold=None):
 
 def test_value_match_counts_numbers_in_both_reference_and_context():
     row = _row("개회일 10일 전에 알린다", "개회일 10일 전에 알리고 7일 이내 답한다", "개회일 10일 전 … 7일 이내 … 30일")
-    assert value_match(row) == (1, 2)  # 10일 은 있고 7일 은 빠짐. 30일 은 참고 답에 없어 세지 않는다
+    assert value_match(row) == (1, 2)  # 10일 은 있고 7일 은 빠짐. 30일 은 참고 답에 없어 보지 않는다
 
 
 def test_unsupported_citations_lists_articles_not_in_context():
@@ -186,7 +186,7 @@ def test_value_and_citation_checks_do_not_match_inside_other_numbers():
 
 
 def test_context_metrics_skip_items_without_evidence():
-    # 지문 없이 부른 예외 문항: user 메시지에 남는 지시문을 지문으로 세지 않는다
+    # 지문 없이 부른 예외 문항: user 메시지에 남는 지시문을 지문으로 보지 않는다
     row = _row("제1조 에 따라 10일 이내", "10일 이내", "제1조 10일 이내", gold=[])
     assert source_overlap(row) is None and value_match(row) is None and unsupported_citations(row) is None
     assert char_f1(row) is not None

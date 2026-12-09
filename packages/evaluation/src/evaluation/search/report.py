@@ -152,10 +152,10 @@ def _report(rows: Sequence[Sequence[object]], settings: Sequence[str], judge: Co
         *("| " + " | ".join(str(c) for c in r) + " |" for r in rows),
         "",
         "- recall@k · MRR 의 분모는 '근거 청크 있는 문항'이다 (gold_chunks 중 evidence 가 있는 청크를 chunk_id 로 맞춘다). "
-        "검색 실패는 0 이 아니라 분모에서 빼고 따로 센다.",
-        "- 합친 지문(`문서ID#0013+0016`)은 조각 청크 id 로 풀어 센다.",
+        "검색 실패는 0 이 아니라 분모에서 빼고 따로 집계한다.",
+        "- 합친 지문(`문서ID#0013+0016`)은 조각 청크 id 로 풀어 본다.",
         f"- 근거 쪽은 검색 결과에 근거 쪽이 든 정도다. '{NO_GOLD}'는 근거 문서가 없는 예외 문항이다. "
-        "검색 지문이 `Passage.pages` 를 채우지 않으면 합친 지문도 시작 쪽만 세어 '일부' · '없음'이 실제보다 많을 수 있다.",
+        "검색 지문이 `Passage.pages` 를 채우지 않으면 합친 지문도 시작 쪽만 보므로 '일부' · '없음'이 실제보다 많을 수 있다.",
     ]
     if judge:
         lines += [

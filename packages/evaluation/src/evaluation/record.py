@@ -17,7 +17,7 @@ from common.types import Passage, QAItem
 Status = Literal["ok", "error"]
 
 PageKey = tuple[str, int]
-"""근거 쪽 하나: (문서 id, 쪽 번호 1부터). 문항의 근거 문서가 여러 개일 수 있어 문서와 함께 센다."""
+"""근거 쪽 하나: (문서 id, 쪽 번호 1부터). 문항의 근거 문서가 여러 개일 수 있어 문서와 함께 적는다."""
 NO_GOLD = "해당 없음"
 """근거 문서가 없는 예외 문항(범위 밖 · 인젝션 등)의 근거 표기. 근거를 찾았는지 따질 대상이 아니다."""
 

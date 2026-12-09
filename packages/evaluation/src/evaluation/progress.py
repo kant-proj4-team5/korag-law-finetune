@@ -32,7 +32,7 @@ def _not_ok_response(record: logging.LogRecord) -> bool:
 
 
 class Progress:
-    """끝난 건수를 세고 STEPS 번에 나눠 '작업 n/전체 · 지난 시간 · 남은 시간' 을 로그로 남긴다. 여러 스레드에서 불러도 된다.
+    """끝난 건수를 모아 STEPS 번에 나눠 '작업 n/전체 · 지난 시간 · 남은 시간' 을 로그로 남긴다. 여러 스레드에서 불러도 된다.
 
     예)
         progress = Progress("답변 판정", len(asks))

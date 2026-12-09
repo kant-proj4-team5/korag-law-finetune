@@ -123,7 +123,7 @@ def test_compare_search_ragas_records_failures_and_resumes(fakes):
     judge = FakeJudge(fail={"f2"})
     report = compare_search(data, judge=judge)
     assert sorted(judge.calls) == ["f1", "f2"]  # 근거 청크 없는 f3 은 보내지 않는다
-    assert "| 1.000 (n=1) | 0.500 (n=1) | 1 |" in report  # 실패는 0점이 아니라 따로 센다
+    assert "| 1.000 (n=1) | 0.500 (n=1) | 1 |" in report  # 실패는 0점이 아니라 따로 집계한다
     rows = [json.loads(line) for line in ragas_path("bm25").read_text(encoding="utf-8").splitlines()]
     assert {r["qid"]: "error" in r for r in rows} == {"f1": False, "f2": True}
 

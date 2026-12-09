@@ -53,7 +53,7 @@ def test_scores_reuse_the_same_input_and_appear_in_the_report(fakes, artifacts, 
     assert sorted(judge.calls) == ["d1", "d2", "d2", "d3"]
     assert (summary["sft"].sent, summary["sft"].reused, summary["sft"].failed) == (1, 1, 1)
     report = ev.compare("dev")
-    assert "| base | 3 | 1.00 (n=2) | 0.50 (n=2) | 1 | 0 | 0 |" in report  # 실패는 0점이 아니라 따로 센다
+    assert "| base | 3 | 1.00 (n=2) | 0.50 (n=2) | 1 | 0 | 0 |" in report  # 실패는 0점이 아니라 따로 집계한다
     assert "| sft | 2 | 1.00 (n=1) | 0.50 (n=1) | 1 | 0 | 0 |" in report
     assert 'fake 설정: `{"model": "fake"}`' in report and "### 입력 지문 RAGAS (fake 보조 지표)" in report
 

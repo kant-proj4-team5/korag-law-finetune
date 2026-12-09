@@ -1,9 +1,9 @@
-"""집계 계산: 판정과 실행 결과로 건수만 센다. 파일을 읽거나 쓰지 않는다.
+"""집계 계산: 판정과 실행 결과로 건수만 낸다. 파일을 읽거나 쓰지 않는다.
 
 집계 규칙 (docs 평가 설계)
-- 문항 충족 = 그 문항에 해당하는 기준을 모두 충족. 4칸 집계는 문항 충족으로, 기준별 집계는 기준마다 센다
-- 한쪽이라도 호출에 실패한 문항은 4칸에서 빼고 따로 센다. 비율 대신 건수와 분모를 쓴다
-- 판정이 비어 있는 문항은 미충족으로 세지 않고 '판정 미완료'로 따로 센다
+- 문항 충족 = 그 문항에 해당하는 기준을 모두 충족. 4칸 집계는 문항 충족으로, 기준별 집계는 기준마다 집계한다
+- 한쪽이라도 호출에 실패한 문항은 4칸에서 빼고 따로 집계한다. 비율 대신 건수와 분모를 쓴다
+- 판정이 비어 있는 문항은 미충족에 넣지 않고 '판정 미완료'로 따로 집계한다
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ EXCLUDED = ("호출 실패로 제외", "판정 미완료", "해당 기준 없음
 Cause = Literal["실행 실패", "검색 근거 부족", "입력 구성 누락", "원인 대조 필요", "근거 해석 오류"]
 """실패 원인. 위에서부터 처음 해당하는 하나로 분류한다 (docs 평가 설계 '실패 원인 판정 순서').
 '원인 대조 필요'는 최종 평가에서 근거가 입력에 다 있는데 틀린 답이다. 지정 원문 재실행 결과로
-'다른 검색 지문의 영향'과 '근거 해석 오류'를 가른다. 개발 문항은 지정 원문만 넣으므로 바로 '근거 해석 오류'다."""
+'다른 검색 지문의 영향'과 '근거 해석 오류'를 가른다. 개발 문항은 원인 대조를 하지 않고 바로 '근거 해석 오류'로 본다.
+B-1 · B-2 는 데이터에 든 오답 청크도 받으므로, 개발 문항의 '근거 해석 오류'에는 다른 지문의 영향이 섞일 수 있다."""
 CAUSES: tuple[Cause, ...] = get_args(Cause)
 NEEDS_CONTRAST: Cause = "원인 대조 필요"
 
@@ -178,7 +179,7 @@ def answer_shape(records: Sequence[RunRecord]) -> AnswerShape:
 
 
 def output_limit(records: Sequence[RunRecord]) -> OutputLimit:
-    """응답 성공 답의 끊김 건수와 출력 토큰 분포. 토큰 수를 모르는 답은 분모에서 뺀다 (0 으로 세지 않는다)."""
+    """응답 성공 답의 끊김 건수와 출력 토큰 분포. 토큰 수를 모르는 답은 분모에서 뺀다 (0 으로 넣지 않는다)."""
     ok = [r for r in records if r.ok]
     tokens = [r.output_tokens for r in ok if r.output_tokens is not None]
     return OutputLimit(
@@ -208,7 +209,7 @@ def failure_cause(stage: Stage, record: RunRecord, judgment: Judgment | None, ve
 
     근거 페이지가 여러 쪽이면 한 쪽이라도 검색 결과에 없을 때 검색 근거 부족, 검색은 다 됐지만 실제 입력에
     한 쪽이라도 없을 때 입력 구성 누락으로 본다. 근거 문서가 없는 예외 문항은 검색 · 입력 단계를 따질 수 없어
-    바로 근거 해석 오류로 센다 (지정 원문이 없어 원인 대조도 할 수 없다).
+    바로 근거 해석 오류로 본다 (지정 원문이 없어 원인 대조도 할 수 없다).
     """
     if not record.ok:
         return "실행 실패"
@@ -248,7 +249,7 @@ _OUTCOME = {
 
 def item_outcome(final: Final, status: Mapping[str, Mapping[str, str]], base: str, other: str, qid: str) -> str:
     """한 문항이 4칸 중 어디인지, 또는 제외 사유 (FOUR_WAY · EXCLUDED 중 하나)."""
-    # 제외 사유는 미충족에 섞지 않고 따로 센다 (호출 실패를 점수 0 으로 넣지 않는다)
+    # 제외 사유는 미충족에 섞지 않고 따로 집계한다 (호출 실패를 점수 0 으로 넣지 않는다)
     if status[base][qid] != "ok" or status[other][qid] != "ok":
         return EXCLUDED[0]
     jd = final[qid]

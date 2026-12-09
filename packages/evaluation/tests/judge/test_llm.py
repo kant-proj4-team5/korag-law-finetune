@@ -138,7 +138,7 @@ def test_llm_judge_failure_is_blank_and_review_waits(fakes, artifacts, h):
     assert (summary.answers_failed, summary.review) == (1, None)
     row = next(r for r in _sheet(h, artifacts)[1] if r["qid"] == "d2")
     assert "RuntimeError" in row["judge_error"] and row["judge_A_c1_core"] == ""
-    assert "판정 미완료 1" in build_report("dev")  # 실패를 N 으로 세지 않는다
+    assert "판정 미완료 1" in build_report("dev")  # 실패를 N 으로 넣지 않는다
     retry = FakeJudge()
     summary = judge_stage("dev", retry)
     assert summary.review == 3 and summary.called == 2  # 실패한 요청(d2 의 답 두 개)만 다시 부른다

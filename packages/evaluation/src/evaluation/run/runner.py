@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 NO_CONTEXT = "no_context"
 """검색 결과가 없어 모델을 부르지 않은 실패 (서비스 응답 status 의 no_context 와 같은 뜻)."""
 PASSAGES_REQUIRED = "passages_required"
-"""지문 없이 부를 수 없는 생성기(Endpoint)가 예외 문항을 거부한 실패. NO_CONTEXT 와 따로 센다."""
+"""지문 없이 부를 수 없는 생성기(Endpoint)가 예외 문항을 거부한 실패. NO_CONTEXT 와 따로 집계한다."""
 
 
 @runtime_checkable
@@ -215,7 +215,7 @@ class Runner:
             input_tokens=g.input_tokens,
             latency_ms=round(g.latency_ms, 1),
             output_tokens=output_tokens,
-            # 끊긴 답도 응답으로 남겨 판정하고, 끊긴 건수는 따로 센다 (출력 한도 조정 요청 근거)
+            # 끊긴 답도 응답으로 남겨 판정하고, 끊긴 건수는 따로 집계한다 (출력 한도 조정 요청 근거)
             hit_max_tokens=None if output_tokens is None else output_tokens >= MAX_NEW_TOKENS,
         )
 
