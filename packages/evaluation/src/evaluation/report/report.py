@@ -314,7 +314,7 @@ def _selection(
     margins = {_other(c): scores[c].value if c.after != _HUB else -scores[c].value for c in hub}
     rivals = [v for v, m in margins.items() if m > 0]
     used = list(hub)
-    direct = next((c for c in comps if len(rivals) == 2 and {c.before, c.after} == set(rivals)), None)
+    direct = next((c for c in comps if {c.before, c.after} == set(rivals)), None)  # 나은 실행이 정확히 둘일 때만 맞는다
     if not rivals:
         winner = _HUB
     elif len(rivals) == 1:

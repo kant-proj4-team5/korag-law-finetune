@@ -1,4 +1,4 @@
-"""LLM 심판 판정: 해당 기준 → 답변 판정 → 검수 문항 → 판정 시트, 비교표의 사람 값 우선 · 일치율."""
+"""LLM 심판 판정: 해당 기준 → 답변 판정 → 검수 문항 → 판정 시트, 비교표의 사람 값 우선 · 일치율, 기준 판정 파일."""
 
 import json
 import logging
@@ -9,9 +9,10 @@ import pytest
 
 from common.errors import DataValidationError
 from evaluation.criteria import ALWAYS_APPLIES, CRITERIA
-from evaluation.files import key_path, run_path
+from evaluation.files import file_sha256, key_path, run_path
 from evaluation.judge import llm as llm_module, review as review_module
-from evaluation.judge.llm import judge_stage, make_answer_parser, parse_applies
+from evaluation.judge.llm import CachedResponse, judge_stage, make_answer_parser, parse_applies, team_standard
+from evaluation.judge.standard import export_standard, merge_responses
 from evaluation.record import RunRecord
 from evaluation.report import report as report_module
 from evaluation.report.report import build_report
@@ -309,3 +310,174 @@ def test_answer_request_for_item_without_evidence_does_not_pass_prompt_as_passag
     assert "검색 지문:" not in user and "본문:" not in user
     applies = llm_module.applies_messages({"base_pdf": pdf, "base": chunks})[-1]["content"]
     assert "본문 없음. 참고 답으로 판단한다" in applies and "본문:" not in applies
+
+
+def test_same_answers_in_one_item_are_judged_once(fakes, artifacts, h):
+    _runs(fakes, h)
+    _rewrite_answers("dev", "sft", lambda a: a.replace("sft 답", "base 답"))  # 두 답이 글자까지 같다
+    judge = FakeJudge()
+    summary = judge_stage("dev", judge)
+    answer_requests = [r for r in judge.requests if "[답]" in r]
+    assert len(answer_requests) == 3 and summary.answers_ok == 3  # 같은 요청은 한 번만 보내고 결과를 나눠 쓴다
+    shas = [json.loads(line)["request_sha256"] for line in (artifacts / "judge_dev_llm.jsonl").open(encoding="utf-8")]
+    assert len(shas) == len(set(shas))
+
+
+def test_saved_responses_use_the_first_line_of_a_request(tmp_path):
+    path = tmp_path / "judge_dev_llm.jsonl"
+    rows = [
+        {"request_sha256": "a", "kind": "answers", "qid": "1", "content": "첫 응답"},
+        {"request_sha256": "a", "kind": "answers", "qid": "1", "content": "둘째 응답"},
+    ]
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    cache = llm_module._Cache(path)
+    cache.put("a", "answers", "1", "셋째 응답")
+    assert cache.get("a") == "첫 응답"  # 다른 폴더로 가져갈 때(첫 줄)와 같은 판정
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2  # 있는 요청은 다시 적지 않는다
+
+
+def test_standard_file_gives_every_folder_the_same_verdicts(fakes, artifacts, h, tmp_path, monkeypatch):
+    _runs(fakes, h)
+    judge_stage("dev", FakeJudge(verdict=lambda a: "N"))
+    standard = tmp_path / "standard" / "judge_dev_standard.jsonl"
+    s = export_standard([artifacts.parent], "dev", standard)
+    assert (s.total, s.added, dict(s.kinds), s.conflicts) == (9, 9, {"applies": 3, "answers": 6}, ())
+
+    other = tmp_path / "teammate"
+    _copy_runs(artifacts, other)
+    monkeypatch.setenv("ARTIFACTS_DIR", str(other))
+    again = FakeJudge(verdict=lambda a: "Y")  # 다시 부르면 다른 판정이 나오는 심판
+    summary = judge_stage("dev", again, standard=standard)
+    assert (summary.from_standard, summary.called) == (9, 0) and not again.requests
+    _, rows = h.read_csv(other / "eval" / "judge_dev_llm.csv")
+    key = h.key(other / "eval", "dev")
+    assert all(row[f"judge_{lab}_c1_core"] == "N" for row in rows for lab in key[row["qid"]])
+
+
+def test_standard_file_refuses_a_folder_judged_without_it(fakes, artifacts, h, tmp_path, monkeypatch):
+    _runs(fakes, h)
+    judge_stage("dev", FakeJudge(verdict=lambda a: "N"))
+    standard = tmp_path / "judge_dev_standard.jsonl"
+    export_standard([artifacts.parent], "dev", standard)
+    other = tmp_path / "teammate"
+    _copy_runs(artifacts, other)
+    monkeypatch.setenv("ARTIFACTS_DIR", str(other))
+    judge_stage("dev", FakeJudge(verdict=lambda a: "Y"))  # 기준 없이 따로 판정한 폴더
+    with pytest.raises(DataValidationError, match="기준 판정 파일과 다른 심판 응답이 6건"):
+        judge_stage("dev", FakeJudge(), standard=standard)
+    with pytest.raises(FileNotFoundError):
+        judge_stage("dev", FakeJudge(), standard=tmp_path / "없는 파일.jsonl")
+
+
+def test_merge_keeps_the_base_then_the_earliest_response():
+    def row(sha, content, at):
+        return CachedResponse(sha, "answers", sha, content, at)
+
+    base = [row("a", "기준", "2026-12-01")]
+    folder1 = [row("a", "다른 판정", "2026-11-30"), row("b", "늦은 판정", "2026-12-03"), row("b", "같은 폴더 둘째", "2026-12-04")]
+    folder2 = [row("b", "이른 판정", "2026-12-02"), row("c", "새 판정", "2026-12-05")]
+    rows, conflicts = merge_responses(base, [folder1, folder2])
+    assert [(r.request_sha256, r.content) for r in rows] == [("a", "기준"), ("b", "이른 판정"), ("c", "새 판정")]
+    assert sorted(conflicts) == ["a", "b"]
+
+
+def test_export_refuses_to_overwrite_and_extends_the_base(fakes, artifacts, h, tmp_path):
+    _runs(fakes, h)
+    judge_stage("dev", FakeJudge())
+    out = tmp_path / "judge_dev_standard.jsonl"
+    export_standard([artifacts], "dev", out)
+    with pytest.raises(DataValidationError, match="이미 있습니다"):
+        export_standard([artifacts], "dev", out)
+    s = export_standard([artifacts], "dev", out, base=out)
+    assert (s.total, s.from_base, s.added) == (9, 9, 0)
+
+
+def _teammate(artifacts, tmp_path, monkeypatch, name="teammate"):
+    """같은 A · B-1 · B-2 답을 가진 다른 실행 폴더로 옮겨 간다."""
+    other = tmp_path / name
+    _copy_runs(artifacts, other)
+    monkeypatch.setenv("ARTIFACTS_DIR", str(other))
+    return other / "eval"
+
+
+def _standard(artifacts, tmp_path, verdict):
+    judge_stage("dev", FakeJudge(verdict=verdict))
+    out = tmp_path / "judge_dev_standard.jsonl"
+    export_standard([artifacts.parent], "dev", out)
+    return out
+
+
+def test_standard_file_refuses_a_different_judge(fakes, artifacts, h, tmp_path, monkeypatch):
+    _runs(fakes, h)
+    standard = _standard(artifacts, tmp_path, lambda a: "N")
+    _teammate(artifacts, tmp_path, monkeypatch)
+    with pytest.raises(DataValidationError, match="EVAL_JUDGE_MODEL"):  # 해시가 하나도 안 맞아 전부 새로 판정하게 된다
+        judge_stage("dev", FakeJudge(model="other-judge"), standard=standard)
+    rows = [json.loads(line) for line in standard.read_text(encoding="utf-8").splitlines()]
+    assert all(r["judge"]["model"] == "fake-judge-2026-12-05" for r in rows)
+    old = tmp_path / "old_standard.jsonl"  # 심판을 적기 전에 내보낸 파일
+    old.write_text("".join(json.dumps({k: v for k, v in r.items() if k != "judge"}) + "\n" for r in rows), "utf-8")
+    with pytest.raises(DataValidationError, match="없음"):
+        judge_stage("dev", FakeJudge(), standard=old)
+
+
+def test_standard_file_refuses_an_applies_sheet_judged_without_it(fakes, artifacts, h, tmp_path, monkeypatch):
+    _runs(fakes, h)
+    standard = _standard(artifacts, tmp_path, lambda a: "N")
+    other = _teammate(artifacts, tmp_path, monkeypatch)
+    judge_stage("dev", FakeJudge())
+
+    def flip_c3(row):
+        if row["qid"] == "d1":
+            row["applies_c3_values"] = "Y"
+
+    h.edit_csv(other / "judge_dev_applies.csv", flip_c3)  # 따로 정한 해당 기준이 남은 시트
+    (other / "judge_dev_llm.jsonl").unlink()  # 판정 기록만 옮긴 경우
+    with pytest.raises(DataValidationError, match="해당 기준이 기준 판정 파일과 다른 문항이 1개"):
+        judge_stage("dev", FakeJudge(), standard=standard)
+
+
+def test_standard_rejudge_keeps_review_items_but_recounts_discordant(fakes, artifacts, h, tmp_path, monkeypatch):
+    _runs(fakes, h)
+    standard = _standard(artifacts, tmp_path, lambda a: "Y")  # 기준: B-1 · B-2 모두 충족, 갈린 문항 없음
+    other = _teammate(artifacts, tmp_path, monkeypatch)
+    judge_stage("dev", FakeJudge(verdict=lambda a: "N" if a == "base 답 d3" else "Y"))  # 혼자 판정: d3 가 갈림
+    before = json.loads((other / "judge_dev_llm.json").read_text(encoding="utf-8"))
+    assert before["review_discordant"] == ["d3"]
+    for name in ("judge_dev_llm.jsonl", "judge_dev_applies.csv", "judge_dev_applies.lock.json"):
+        (other / name).unlink()
+    summary = judge_stage("dev", FakeJudge(), standard=standard)
+    after = json.loads((other / "judge_dev_llm.json").read_text(encoding="utf-8"))
+    assert summary.called == 0 and summary.from_standard == 9
+    assert after["review_qids"] == before["review_qids"] and after["review_discordant"] == []
+
+
+def test_export_refuses_missing_folders_and_mixed_judges(fakes, artifacts, h, tmp_path, monkeypatch):
+    _runs(fakes, h)
+    judge_stage("dev", FakeJudge())
+    with pytest.raises(FileNotFoundError, match="실행 폴더가 아닙니다"):
+        export_standard([artifacts.parent, tmp_path / "없는 폴더"], "dev", tmp_path / "out.jsonl")
+    _teammate(artifacts, tmp_path, monkeypatch)
+    judge_stage("dev", FakeJudge(model="other-judge"))
+    with pytest.raises(DataValidationError, match="심판이 하나가 아니거나"):
+        export_standard([artifacts.parent, tmp_path / "teammate"], "dev", tmp_path / "out.jsonl")
+
+
+def test_team_standard_uses_only_the_pinned_file(tmp_path):
+    team = tmp_path / "judge_standard" / "judge_dev_standard.jsonl"
+    team.parent.mkdir()
+    team.write_text('{"request_sha256": "a"}\n', encoding="utf-8")
+    paths, pinned = {"dev": team}, {"dev": file_sha256(team)}
+    assert team_standard("dev", paths=paths, pinned=pinned) == team  # 주지 않으면 팀 기준 자리
+    moved = tmp_path / "받은 파일.jsonl"
+    moved.write_bytes(team.read_bytes())
+    assert team_standard("dev", moved, paths=paths, pinned=pinned) == moved  # 자리가 달라도 내용이 같으면 쓴다
+    other = tmp_path / "other.jsonl"
+    other.write_text('{"request_sha256": "b"}\n', encoding="utf-8")
+    with pytest.raises(DataValidationError, match="팀 기준 판정 파일이 아닙니다"):
+        team_standard("dev", other, paths=paths, pinned=pinned)
+    team.unlink()
+    with pytest.raises(FileNotFoundError, match="팀 기준 판정 파일이 없습니다"):
+        team_standard("dev", paths=paths, pinned=pinned)
+    assert team_standard("final", paths=paths, pinned=pinned) is None  # 팀 기준이 없는 단계
+    assert team_standard("final", other, paths=paths, pinned=pinned) == other

@@ -1,11 +1,16 @@
 """로컬 파이프라인: Drive zip 풀기 · 실행 폴더 찾기 · 비교표까지 한 번에."""
 
+import json
 import os
+import shutil
 import zipfile
 
 import pytest
 
 from common.errors import DataValidationError
+from evaluation.criteria import CRITERIA
+from evaluation.judge.llm import judge_stage
+from evaluation.judge.standard import export_standard
 from evaluation.pipeline import find_run_dirs, process, process_all, resolve_inputs, unzip_runs
 
 
@@ -117,3 +122,48 @@ def test_process_all_keeps_going_after_a_failed_folder(fakes, h, tmp_path):
     results, failed = process_all([broken, tmp_path], "dev", client=None, ragas=False, qa_dir=None)
     assert failed == [broken]
     assert [r.run_dir for r in results] == [tmp_path] and results[0].report.exists()
+
+
+class _FakeJudge:
+    """해당 기준은 c2 만 Y, 답변 판정은 모든 기준을 verdict 로 돌려주는 심판."""
+
+    def __init__(self, verdict="Y"):
+        self.verdict = verdict
+        self.requests = 0
+
+    def key(self):
+        return {"model": "fake-judge", "base_url": "http://fake"}
+
+    def complete(self, messages):
+        self.requests += 1
+        if "[답]" not in messages[-1]["content"]:
+            return json.dumps({c: "Y" if c == "c2_conditions" else "N" for c in CRITERIA} | {"reason": "원문"})
+        return json.dumps(dict.fromkeys(CRITERIA, self.verdict) | {"reason": "이유", "evidence_sentence": "원문"})
+
+
+def _copy_eval(src, dest):
+    (dest / "eval").mkdir(parents=True)
+    for p in (src / "eval").glob("dev_*"):
+        shutil.copy2(p, dest / "eval" / p.name)
+
+
+def test_process_all_uses_the_standard_file_and_stops_only_the_folder_judged_without_it(
+    fakes, h, tmp_path, monkeypatch
+):
+    ev = h.evaluator(fakes)
+    ev.run("dev", "base")
+    ev.run("dev", "sft")
+    judge_stage("dev", _FakeJudge("N"))
+    standard = tmp_path / "standard" / "judge_dev_standard.jsonl"
+    export_standard([tmp_path], "dev", standard)
+    clean, solo = tmp_path / "clean", tmp_path / "solo"
+    _copy_eval(tmp_path, clean)
+    _copy_eval(tmp_path, solo)
+    monkeypatch.setenv("ARTIFACTS_DIR", str(solo))
+    judge_stage("dev", _FakeJudge("Y"))  # 기준 없이 따로 판정한 폴더
+    judge = _FakeJudge("Y")
+    results, failed = process_all(
+        [clean, solo], "dev", client=judge, ragas=False, standard=standard, qa_dir=None
+    )
+    assert failed == [solo]
+    assert results[0].judge.from_standard == 9 and results[0].judge.called == 0 and judge.requests == 0
