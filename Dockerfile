@@ -37,6 +37,17 @@ COPY scripts ./scripts
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked
 
+# (선택) 검색(임베딩 · 리랭커)을 NVIDIA GPU 로 돌릴 때만 torch 를 uv.lock 과 같은 버전의 CUDA 판으로 바꾼다.
+# docker-compose.gpu.yml 이 TORCH_CUDA=cu128 을 넘긴다. 비어 있으면(기본 · CI) 아무것도 하지 않아 CPU 판 그대로다
+ARG TORCH_CUDA=
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ -n "$TORCH_CUDA" ]; then \
+      version="$(/app/.venv/bin/python -c 'from importlib.metadata import version; print(version("torch").split("+")[0])')" && \
+      UV_HTTP_TIMEOUT=900 UV_CONCURRENT_DOWNLOADS=4 uv pip install --no-config --python /app/.venv/bin/python \
+        --default-index https://pypi.org/simple --index "https://download.pytorch.org/whl/$TORCH_CUDA" \
+        "torch==$version+$TORCH_CUDA"; \
+    fi
+
 # app/deliverables.py (check-deliverables 와 그 테스트)가 읽는다. 설치와 무관해서 설치 뒤에 둔다 (README 만 바뀌면 설치를 다시 하지 않는다)
 COPY README.md ./README.md
 
