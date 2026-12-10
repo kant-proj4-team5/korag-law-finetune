@@ -64,7 +64,7 @@ volumes:
 # --- 검색 (검색 담당이 구현하는 검색기가 읽음, true / false) ---
 # BM25 + 벡터(Qdrant). 비우면 BM25 만
 RETRIEVAL_VECTOR=
-# 리랭커: true = 리랭커로 순서 (비교 · 평가) / false = BM25 · 벡터 순위를 RRF 로 섞기 (시연, 빠름)
+# 리랭커: true = 리랭커로 순서 (시연 · 비교 · 평가) / false = BM25 · 벡터 순위를 RRF 로 섞기 (빠름, 시연에는 쓰지 않음)
 RETRIEVAL_RERANK=
 # 벡터를 켤 때 Qdrant 주소. docker compose 로 띄운 api 는 http://qdrant:6333, uv 로 직접 실행하면 http://localhost:6333. 비우면 artifacts/retrieval/qdrant 로컬 폴더
 QDRANT_URL=
@@ -85,7 +85,7 @@ QDRANT_API_KEY=
 - **모델 내려받기**: 벡터 · 리랭커를 켜고 처음 뜰 때 임베딩 모델(KURE-v3)과 리랭커를 Hugging Face 에서 받습니다. 기존 `hf_cache` 볼륨에 저장되니 compose 를 더 고칠 필요는 없습니다.
 - **Qdrant 는 처음엔 비어 있습니다**: 벡터를 켜고 처음 시작할 때 코드가 채우는데, CPU 에서는 오래 걸릴 수 있습니다. 제가 만든 벡터 스냅샷(약 100MB)을 따로 나눠 드릴 수도 있습니다. 데이터라 git 에는 올리지 않습니다.
 - **Qdrant 에 들어가는 것**: 문서 청크의 벡터와 `chunk_id · doc_id · 파일명 · 쪽` 뿐입니다. 질문 · 답 · 평가 문서 정보는 넣지 않습니다 (규칙 3).
-- **기본값은 그대로 BM25** 입니다. `.env` 에 `RETRIEVAL_VECTOR=true` · `RETRIEVAL_RERANK=true` 를 넣은 사람만 벡터 · 리랭커를 씁니다. 시연 때는 `RETRIEVAL_RERANK=false` 로 리랭커만 끄면 빨라집니다 (CPU 질문당 2.1초 → 0.15초, dev 근거 쪽 포함 95.5% → 76.6%).
+- **기본값은 그대로 BM25** 입니다. `.env` 에 `RETRIEVAL_VECTOR=true` · `RETRIEVAL_RERANK=true` 를 넣은 사람만 벡터 · 리랭커를 씁니다. `RETRIEVAL_RERANK=false` 로 리랭커만 끄면 빨라지지만 (CPU 질문당 2.1초 → 0.15초) 근거 쪽 포함이 떨어집니다 (dev 95.5% → 76.6%). 2026-12-09 결정으로 시연도 리랭커를 켭니다.
 - **(2026-12-03 바뀜)** 예전 안의 `RETRIEVAL_MODE` (bm25 · rerank · hybrid) 는 없앴습니다. PR #29 의 `.env.example` 도 위 두 줄로 바꿔 주세요.
 
 궁금하신 점이나 다르게 하고 싶으신 부분 있으면 편하게 말씀해 주세요. 감사합니다!
