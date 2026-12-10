@@ -5,6 +5,7 @@
 #   docker compose up --build            # http://localhost:8000/docs
 #   docker compose up --build --watch    # 위와 같고, 코드를 고치면 컨테이너에 바로 반영해 다시 띄운다
 #   docker compose --profile qdrant up --build   # Qdrant 도 같이 띄운다 (.env 에 RETRIEVAL_VECTOR=true, QDRANT_URL=http://qdrant:6333)
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build   # 검색(임베딩 · 리랭커)을 NVIDIA GPU 로 (docker-compose.gpu.yml)
 #   docker compose run --rm api pytest   # 테스트 (CI 와 같은 환경)
 #   docker compose run --rm api python -m app.cli check-deliverables   # 그 밖의 명령도 같은 방식으로
 #   docker compose down                  # 중지 (캐시 볼륨은 유지) / down -v 는 캐시 볼륨도 삭제
