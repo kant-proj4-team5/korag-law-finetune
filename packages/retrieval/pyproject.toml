@@ -1,0 +1,34 @@
+[project]
+name = "retrieval"
+version = "0.1.0"
+description = "검색: 청크·인덱스·리트리버(BM25) + (벡터 검색·리랭킹)"
+requires-python = ">=3.11"
+dependencies = [
+    "common",
+    "langchain-core>=0.3",
+    "rank-bm25>=0.2.2",
+    # 벡터 검색(KURE-v3 + Qdrant) · 리랭커(KURE-Reranker-nano). 켤 때만 불러오고, 기본 BM25 는 쓰지 않는다.
+    # 아래 버전은 2026-12-03 dev 비교 실험(근거 쪽 포함 95.5%, 리랭커 기준 -4)에 쓴 버전이다.
+    # torch 는 점수가 버전에 따라 조금 달라질 수 있어 그 마이너 버전에 묶는다 (올리면 dev 를 다시 잰다)
+    "torch>=2.11,<2.12",
+    "sentence-transformers>=6.3",
+    "qdrant-client>=1.20",
+]
+
+[tool.uv.sources]
+common = { workspace = true }
+# Docker(리눅스)에는 CPU 판 torch 를 깐다. PyPI 의 리눅스 torch 는 GPU 판이라 이미지가 수 GB 커진다.
+# Windows · macOS 는 PyPI 기본(Windows 는 CPU 판, macOS 는 MPS)
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/retrieval"]

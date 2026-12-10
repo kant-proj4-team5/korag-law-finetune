@@ -1,0 +1,16 @@
+# Docker 빌드 컨텍스트에서 뺀다. 비밀(.env)과 로컬 가상환경(.venv)이 이미지에 섞이지 않게 하고, 컨텍스트를 작게 유지한다.
+.git
+.github
+.venv
+.env
+.env.*
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+
+# 이미지에 넣지 않는 폴더 (artifacts 와 data 는 커밋하지 않는 산출물·원본 데이터)
+artifacts
+data
+docs
+notebooks

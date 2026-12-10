@@ -1,0 +1,22 @@
+[project]
+name = "service"
+version = "0.1.0"
+description = "백엔드 서비스: FastAPI·체인·Langfuse·오류 처리"
+requires-python = ">=3.11"
+dependencies = [
+    "common",
+    "fastapi>=0.115",
+    "langchain-core>=0.3",
+    "langchain>=1.0",
+    "langfuse>=4.14,<5",
+]
+
+[tool.uv.sources]
+common = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/service"]

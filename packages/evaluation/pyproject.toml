@@ -1,0 +1,23 @@
+[project]
+name = "evaluation"
+version = "0.1.0"
+description = "평가: 판정 기준·평가 실행기·비교표·버전 선택"
+requires-python = ">=3.11"
+dependencies = [
+    "common",
+]
+
+[project.optional-dependencies]
+ragas = [
+    "ragas>=0.4",
+]
+
+[tool.uv.sources]
+common = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evaluation"]

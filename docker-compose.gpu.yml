@@ -1,0 +1,24 @@
+# 검색(임베딩 · 리랭커)을 NVIDIA GPU 로 돌릴 때 docker-compose.yml 위에 덧씌운다. 코드는 GPU 가 보이면 자동으로 쓴다.
+# 필요한 것: NVIDIA GPU 와 최신 드라이버, Docker 의 GPU 지원 (Windows 는 Docker Desktop + WSL2). GPU 가 없는 PC · macOS 는 덧씌우지 않는다.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile qdrant up --build   # Qdrant 도 같이
+#
+# 늘 GPU 를 쓰는 PC 는 .env 에 COMPOSE_FILE=docker-compose.yml;docker-compose.gpu.yml (macOS · Linux 는 ; 대신 :) 을
+# 넣으면 docker compose up 만으로 된다.
+# torch 를 GPU 판으로 받아 이미지가 약 14GB 로 커지고 처음 빌드는 오래 걸린다. CPU 이미지(korag-api)를 덮지 않게 이름을 따로 둔다.
+
+services:
+  api:
+    image: korag-api:gpu
+    build:
+      context: .
+      args:
+        TORCH_CUDA: cu128
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

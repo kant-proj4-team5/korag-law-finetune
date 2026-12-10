@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+artifacts/
+contracts/viewer.html
+
+# 원본 데이터(parquet, PDF)와 검색 산출물(jsonl)은 커밋하지 않는다 (규칙 7)
+packages/data/raw/**/*.parquet
+packages/data/raw/**/*.pdf
+artifacts/retrieval/**/*.jsonl

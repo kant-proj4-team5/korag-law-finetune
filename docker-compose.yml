@@ -1,0 +1,70 @@
+# 로컬 개발·시연용 실행 구성. 기본은 api 하나만 뜬다. 벡터 검색용 Qdrant 는 --profile qdrant 일 때만 뜬다.
+# 멀티턴(세션 이력)을 하게 되면 redis·postgres 서비스를 이 파일에 추가하고 api 에 depends_on 을 건다.
+#
+#   copy .env.example .env               # 처음 한 번 (macOS/Linux 는 cp). 없어도 mock 모드로 뜬다
+#   docker compose up --build            # http://localhost:8000/docs
+#   docker compose up --build --watch    # 위와 같고, 코드를 고치면 컨테이너에 바로 반영해 다시 띄운다
+#   docker compose --profile qdrant up --build   # Qdrant 도 같이 띄운다 (.env 에 RETRIEVAL_VECTOR=true, QDRANT_URL=http://qdrant:6333)
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build   # 검색(임베딩 · 리랭커)을 NVIDIA GPU 로 (docker-compose.gpu.yml)
+#   docker compose run --rm api pytest   # 테스트 (CI 와 같은 환경)
+#   docker compose run --rm api python -m app.cli check-deliverables   # 그 밖의 명령도 같은 방식으로
+#   docker compose down                  # 중지 (캐시 볼륨은 유지) / down -v 는 캐시 볼륨도 삭제
+#
+# 산출물(artifacts/)은 호스트의 ./artifacts 와 공유한다: CLI 로 만든 파일이 컨테이너를 지워도 남는다.
+# api 는 처음 뜰 때 HF Hub 에서 토크나이저를 한 번 내려받는다 (네트워크 필요, 이후엔 hf_cache 볼륨에서 읽는다).
+
+name: korag
+
+services:
+  api:
+    build: .
+    depends_on:
+      qdrant:
+        condition: service_started
+        required: false   # --profile qdrant 일 때만 qdrant 를 먼저 띄운다. 프로필 없이 띄우면 무시한다 (CI docker 검사 포함)
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"   # 내 PC 에서만 연다 (같은 네트워크의 다른 기기가 /query 로 팀 Endpoint 를 부르지 못하게). 8000 이 이미 쓰이면 .env 나 셸에서 API_PORT 를 바꾼다
+    env_file:
+      - path: .env
+        required: false   # .env 가 없어도 기본값(mock)으로 뜬다 (.env.example 을 복사해 쓴다)
+    volumes:
+      - ./artifacts:/app/artifacts
+      - hf_cache:/home/appuser/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s   # 토크나이저를 처음 내려받는 시간
+    develop:
+      watch:   # docker compose up --watch 일 때만 동작한다
+        - action: sync+restart
+          path: ./app
+          target: /app/app
+          ignore:
+            - __pycache__/
+        - action: sync+restart
+          path: ./packages
+          target: /app/packages
+          ignore:
+            - __pycache__/
+        - action: sync   # check-deliverables 가 README 를 읽는다 (다시 띄울 필요 없음)
+          path: ./README.md
+          target: /app/README.md
+        - action: rebuild   # 의존성이 바뀌면 이미지를 다시 만든다
+          path: ./uv.lock
+        - action: rebuild
+          path: ./pyproject.toml
+
+  qdrant:   # 벡터 검색용 DB (검색 담당 요청). 기본 검색(BM25)은 쓰지 않으므로 --profile qdrant 일 때만 뜬다
+    image: qdrant/qdrant:v1.20.2   # 검색 담당이 쓰는 Qdrant 와 같은 버전
+    profiles: ["qdrant"]
+    ports:
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"   # 비밀번호가 없어서 내 PC 에서만 열리게 한다
+      - "[::1]:${QDRANT_PORT:-6333}:6333"       # IPv6 루프백에도 연다. Windows 는 localhost 를 ::1 부터 시도해서, 없으면 uv 로 띄운 앱이 요청마다 약 2초 늦는다
+    volumes:
+      - qdrant_storage:/qdrant/storage   # Windows 폴더를 직접 붙이면 데이터가 깨질 수 있어 이름 있는 볼륨을 쓴다
+
+volumes:
+  hf_cache:
+  qdrant_storage:
